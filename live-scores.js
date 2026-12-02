@@ -3,6 +3,7 @@
  let state={status:'idle',data:null,error:'',code:''},generation=0,sequence=0,sending=false,refreshing=false,confirmedHistory=[],hooks={};
  let dashboard={status:'idle',data:null,round:'',error:''};
  const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const dimensionLabel=name=>name==='การสื่อสาร'?'การสื่อสารและมนุษยสัมพันธ์':name;
  const active=()=>root.GlowLogin.active(),admin=()=>root.GlowLogin.profile()?.role==='admin';
  const emit=()=>hooks.render?.();
  const numeric=v=>v===null||(typeof v==='number'&&Number.isFinite(v)&&v>=1&&v<=5);
@@ -38,7 +39,7 @@
    if(g!==generation||s!==sequence||!active())return;
    if(typeof data.round!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(data.round)||!data.policy||!Number.isInteger(data.policy.minimum_raters))throw Error('ข้อมูลรอบประเมินไม่ถูกต้อง');
    if(admin()){
-    if(!Array.isArray(data.reviews)||data.reviews.some(r=>typeof r.record_id!=='string'||!Number.isInteger(r.score)||r.score<1||r.score>3||typeof r.reason!=='string')||typeof data.setup_required!=='boolean'||typeof data.storage_private!=='boolean')throw Error('ข้อมูล HR ไม่ถูกต้อง');
+    if(!Array.isArray(data.reviews)||data.reviews.some(r=>typeof r.record_id!=='string'||!Number.isInteger(r.score)||r.score<1||r.score>5||typeof r.reason!=='string')||typeof data.setup_required!=='boolean'||typeof data.storage_private!=='boolean')throw Error('ข้อมูล HR ไม่ถูกต้อง');
    }else if(!Array.isArray(data.history)||data.history.some(h=>!validHistory(h))||(data.feedback!==undefined&&(!Array.isArray(data.feedback)||data.feedback.some(f=>!validFeedback(f))))||!Array.isArray(data.notifications)||data.notifications.some(n=>!Number.isInteger(n.count)||n.count<1||!Number.isFinite(Date.parse(n.created)))||!validSummary(data.summary)||!validSummary(data.previous)||!Number.isInteger(data.summary.received)||data.summary.received<0)throw Error('ข้อมูลคะแนนไม่ถูกต้อง');
    state={status:'ready',data,error:'',code:''};hooks.data?.(data);
   }catch(error){if(g!==generation||s!==sequence||!active())return;state={...state,status:background?'ready':'error',error:error.message||'โหลดคะแนนไม่สำเร็จ',code:error.code||'score_error'};}
@@ -92,7 +93,7 @@
   for(const {answers} of items)for(const {dimension} of answers)counts.set(dimension,(counts.get(dimension)||0)+1);
   const visible=items.map(f=>({...f,answers:f.answers.filter(a=>counts.get(a.dimension)>=minimum)})).filter(f=>f.answers.length);
   if(!visible.length)return '';
-  return '<section class="card received-feedback"><div class="row"><h2>ฟีดแบ็กที่ได้รับ</h2><span class="pill">'+e(monthLabel(round()))+'</span></div><div class="received-feedback-list">'+visible.map(f=>'<article class="received-feedback-item"><p class="muted">'+e(dateLabel(f.created))+'</p><div class="received-feedback-scores">'+f.answers.map(a=>'<div><span>'+e(a.dimension)+'</span><strong><span aria-hidden="true">★</span> '+a.score+' / 5</strong></div>').join('')+'</div></article>').join('')+'</div></section>';
+  return '<section class="card received-feedback"><div class="row"><h2>ฟีดแบ็กที่ได้รับ</h2><span class="pill">'+e(monthLabel(round()))+'</span></div><div class="received-feedback-list">'+visible.map(f=>'<article class="received-feedback-item"><p class="muted">'+e(dateLabel(f.created))+'</p><div class="received-feedback-scores">'+f.answers.map(a=>'<div><span>'+e(dimensionLabel(a.dimension))+'</span><strong><span aria-hidden="true">★</span> '+a.score+' / 5</strong></div>').join('')+'</div></article>').join('')+'</div></section>';
  }
  function home(ui){
   const d=state.data,r=d?.summary,p=d?.previous,usable=state.status==='ready',score=usable?r.overall:null;
@@ -100,11 +101,11 @@
   const detail=!usable?'':r.state==='no_evaluations'?'เมื่อมีผลประเมินที่ผ่านเกณฑ์ คะแนนเฉลี่ยจะแสดงที่นี่':r.state==='insufficient_data'?'คะแนนแต่ละด้านต้องมีผู้ประเมินอย่างน้อย '+(r.minimum_raters||d.policy.minimum_raters)+' คน':'คะแนนที่ผ่านการตรวจสอบและครบเกณฑ์จะนำมาคำนวณ';
   const comparison=(label,value)=>'<div class="comparison-row"><div class="row"><span>'+e(label)+'</span><strong>'+(value===null?'—':Number(value).toFixed(1)+' / 5')+'</strong></div><div class="bar"><span style="width:'+(value===null?0:Number(value)/5*100)+'%"></span></div></div>';
   const delta=score!==null&&p?.overall!==null&&p?.overall!==undefined?score-p.overall:null;
-  return ui.head(greeting(),'ทุกความคิดเห็น ช่วยให้เราเติบโตไปด้วยกัน','',false)+feedbackView()+'<div class="employee-home-layout"><section class="card score-home-card score-home-card-featured"><div class="row"><div><p class="eyebrow">คะแนนที่ผ่านเกณฑ์และการตรวจสอบ</p><h2>คะแนนเฉลี่ยของฉัน</h2></div>'+ui.mascot(score===null?3:Math.round(score)).replace('mascot-aura ','mascot-aura score-home-mascot ')+'</div>'+notice()+(score===null?'<div class="score-pending"><strong>'+e(empty)+'</strong><p class="muted">'+e(detail)+'</p></div>':'<div class="score-home-value">'+score.toFixed(1)+'<span> / 5</span></div><p class="muted">ค่าเฉลี่ยจากผู้ประเมินที่ไม่ระบุตัวตน</p>')+(usable&&r.received?ui.bars(r):'')+'</section><div class="employee-home-support"><section class="card hero"><div class="copy"><div class="eyebrow">CUBIC CONNECT · PEOPLE & CULTURE</div><h2><span class="hero-line-one">ฟังกันมากขึ้น</span><br><span class="hero-line-two">เข้าใจกันมากขึ้น</span></h2><p class="muted">ประเมินคนที่ได้ร่วมงานจริง<br>เลือกแผนก ผู้ร่วมงาน และโปรเจกต์ในขั้นตอนถัดไป</p><button class="primary" data-nav="rate" '+(d?.round_state&&d.round_state!=='open'?'disabled':'')+'>เริ่มประเมินผู้ร่วมงาน</button></div>'+ui.mascot(4,'mascot')+'</section><section class="card month-comparison"><div class="row"><h2>เทียบกับเดือนก่อน</h2><span class="pill">'+e(monthLabel(round()))+'</span></div><div class="comparison-chart">'+comparison(p?monthLabel(p.round):'เดือนก่อน',usable?p.overall:null)+comparison(monthLabel(round()),score)+'</div><p class="comparison-delta">'+(delta===null?'แสดงแนวโน้มเมื่อทั้งสองเดือนมีคะแนนครบเกณฑ์':delta>0?'เพิ่มขึ้น '+delta.toFixed(1)+' คะแนน':delta<0?'ลดลง '+Math.abs(delta).toFixed(1)+' คะแนน':'เท่ากับเดือนก่อน')+'</p></section></div></div>';
+  return ui.head(greeting(),'ทุกความคิดเห็น ช่วยให้เราเติบโตไปด้วยกัน','',false)+returnedNotice()+feedbackView()+'<div class="employee-home-layout"><section class="card score-home-card score-home-card-featured"><div class="row"><div><p class="eyebrow">คะแนนที่ผ่านเกณฑ์และการตรวจสอบ</p><h2>คะแนนเฉลี่ยของฉัน</h2></div>'+ui.mascot(score===null?3:Math.round(score)).replace('mascot-aura ','mascot-aura score-home-mascot ')+'</div>'+notice()+(score===null?'<div class="score-pending"><strong>'+e(empty)+'</strong><p class="muted">'+e(detail)+'</p></div>':'<div class="score-home-value">'+score.toFixed(1)+'<span> / 5</span></div><p class="muted">ค่าเฉลี่ยจากผู้ประเมินที่ไม่ระบุตัวตน</p>')+(usable&&r.received?ui.bars(r):'')+'</section><div class="employee-home-support"><section class="card hero"><div class="copy"><div class="eyebrow">CUBIC CONNECT · PEOPLE & CULTURE</div><h2><span class="hero-line-one">ฟังกันมากขึ้น</span><br><span class="hero-line-two">เข้าใจกันมากขึ้น</span></h2><p class="muted">ประเมินคนที่ได้ร่วมงานจริง<br>เลือกแผนก ผู้ร่วมงาน และโปรเจกต์ในขั้นตอนถัดไป</p><button class="primary" data-nav="rate" '+(d?.round_state&&d.round_state!=='open'?'disabled':'')+'>เริ่มประเมินผู้ร่วมงาน</button></div>'+ui.mascot(4,'mascot')+'</section><section class="card month-comparison"><div class="row"><h2>เทียบกับเดือนก่อน</h2><span class="pill">'+e(monthLabel(round()))+'</span></div><div class="comparison-chart">'+comparison(p?monthLabel(p.round):'เดือนก่อน',usable?p.overall:null)+comparison(monthLabel(round()),score)+'</div><p class="comparison-delta">'+(delta===null?'แสดงแนวโน้มเมื่อทั้งสองเดือนมีคะแนนครบเกณฑ์':delta>0?'เพิ่มขึ้น '+delta.toFixed(1)+' คะแนน':delta<0?'ลดลง '+Math.abs(delta).toFixed(1)+' คะแนน':'เท่ากับเดือนก่อน')+'</p></section></div></div>';
  }
  function pendingCount(){
   return admin()&&state.data?.round_state!=='released'
-   ? (state.data?.reviews||[]).filter(r=>r.status==='รอ HR ตรวจสอบ').length : 0;
+   ? (state.data?.reviews||[]).filter(r=>['รอ HR ตรวจสอบ','ผ่านอัตโนมัติ'].includes(r.status)).length : 0;
  }
  async function loadDashboard(selected='',quiet=false){
   if(!active()||!admin())return;
@@ -136,13 +137,13 @@
   if(Date.now()-(dashboard.lastLoad||0)>=60000)void loadDashboard(dashboard.round,dashboard.status==='ready');
  }
  function detailButton(label,kind,key='',dimension){
-  const index=dimension===undefined?'':` data-detail-dimension="${dimension}"`;
+  const index=dimension===undefined?'':` data-detail-dimension="${e(dimensionLabel(dimension))}"`;
   return `<button type="button" class="dashboard-detail-link" data-dashboard-detail="${kind}" data-detail-key="${e(key)}"${index}>${label}</button>`;
  }
  function heatmapView(data){
   const table=data.rows.length?`<div class="heatmap-table-wrap"><table class="heatmap-table">
    <caption class="sr-only">คะแนนเฉลี่ยตามแผนกผู้รับและด้านที่ประเมิน</caption>
-   <thead><tr><th scope="col">แผนกผู้รับ</th>${data.dimensions.map(name=>`<th scope="col">${e(name)}</th>`).join('')}</tr></thead>
+   <thead><tr><th scope="col">แผนกผู้รับ</th>${data.dimensions.map(name=>`<th scope="col">${e(dimensionLabel(name))}</th>`).join('')}</tr></thead>
    <tbody>${data.rows.map(row=>`<tr><th scope="row">${data.details_available?detailButton(e(row.department),'department',row.department):e(row.department)}</th>${row.means.map((mean,i)=>mean===null
     ? `<td class="heatmap-empty" aria-label="ยังไม่มีคะแนนที่ใช้คำนวณ">${data.details_available?detailButton('ดูข้อมูล','department',row.department,i):'—'}</td>`
     : `<td class="heatmap-value heatmap-band-${Math.floor(mean)}">${data.details_available?detailButton(mean.toFixed(2),'department',row.department,i):mean.toFixed(2)}</td>`).join('')}</tr>`).join('')}</tbody>
@@ -221,7 +222,7 @@
      <h3>${kind==='raters'?e(a.name)+' · '+e(a.department):e(a.rater)}</h3>
      <p class="muted">${e(dateLabel(a.created))}${a.context?' · '+e(a.context):''}</p>
      <ul>${a.answers.filter((_,i)=>dimension===undefined||i===Number(dimension)).map(answer=>`<li>
-       <strong>${e(answer.dimension)} · ${e(answer.score)} / 5</strong> <span class="muted">· ${e(answer.status)}</span>
+       <strong>${e(dimensionLabel(answer.dimension))} · ${e(answer.score)} / 5</strong> <span class="muted">· ${e(answer.status)}</span>
        ${answer.reason?`<p>${e(answer.reason)}</p>`:''}${answer.note?`<p>หมายเหตุ HR ${e(answer.note)}</p>`:''}
       </li>`).join('')}</ul>
     </article>`).join('')}
@@ -271,6 +272,7 @@
   },'dashboard-dialog');
  }
  function hrView(page,ui){
+  if(page==='hr'&&state.status==='ready'&&state.data.hr_verified_only!==true)return '<section class="card"><h2>กำลังปรับการตรวจสอบข้อมูล</h2><p>ผู้ดูแลต้อง Deploy Worker รุ่น hr-review-returns ก่อนเปิดแดชบอร์ดที่ผ่านการตรวจสอบจาก HR</p></section>';
   if(page==='hr')return ui.head('แดชบอร์ด HR','','',false)+dashboardView(ui);
   const rows=state.data?.reviews||[];
   const people=state.data?.review_people;
@@ -299,18 +301,18 @@
      const entries=items.flatMap(item=>item.answers.filter(r=>r.dimension===dimension).map(r=>({...r,created:item.created,context:item.context})));
      if(!entries.length)return '';
      return `<section class="hr-review-answer">
-      <h3>${dimension}</h3>
+      <h3>${e(dimensionLabel(dimension))}</h3>
       ${entries.map(r=>`<div class="hr-review-entry">
        <div class="row"><p class="muted">${e(r.status)}</p><span class="pill rose">${r.score} / 5</span></div>
        ${multiple?`<p class="muted">วันที่ประเมิน <time datetime="${e(r.created)}">${e(dateLabel(r.created))}</time>${r.context?' · โปรเจกต์ '+e(r.context):''}</p>`:''}
-       ${r.reason?`<blockquote>${e(r.reason)}</blockquote>`:''}
-       ${r.score<=3&&r.status==='รอ HR ตรวจสอบ'&&state.data.round_state!=='released'?`<div class="btn-group"><button type="button" class="secondary" data-live-review="${e(r.record_id)}" data-decision="approved">อนุมัติ</button><button type="button" class="danger" data-live-review="${e(r.record_id)}" data-decision="rejected">ไม่อนุมัติ</button></div>`:r.note?`<p class="muted">หมายเหตุ HR ${e(r.note)}</p>`:''}
+       ${r.reason?`<blockquote>${e(r.reason)}</blockquote>`:''}${r.timeline?`<p>ช่วงวันที่ ${e(r.timeline)}</p>`:''}${r.evidence?`<p>หลักฐาน ${e(r.evidence)}</p>`:''}
+       ${['รอ HR ตรวจสอบ','ผ่านอัตโนมัติ'].includes(r.status)&&state.data.round_state!=='released'?`<div class="btn-group"><button type="button" class="secondary" data-live-review="${e(r.record_id)}" data-decision="approved">อนุมัติ</button><button type="button" class="danger" data-live-review="${e(r.record_id)}" data-decision="rejected">ไม่อนุมัติ</button></div>`:r.note?`<p class="muted">หมายเหตุ HR ${e(r.note)}</p>`:''}
       </div>`).join('')}
      </section>`;
     }).join('')}
    </article>`;
   }).join('')}</div>`:'<section class="card empty"><h3>ไม่มีคะแนนที่ต้องตรวจสอบ</h3></section>';
-  return ui.head('อนุมัติคะแนน','คะแนน 1–3 ดาว · เฉพาะ HR','',false)+setupNotice()+progress+(ready()?queue:'');
+  return ui.head('อนุมัติคะแนน','ตรวจสอบคะแนนก่อนแสดงผล · เฉพาะ HR','',false)+setupNotice()+progress+(ready()?queue:'');
  }
  async function openNotifications(ui){
   const g=generation;
@@ -318,11 +320,37 @@
   const rows=state.status==='ready'?state.data?.notifications||[]:[],grouped={};
   for(const r of rows){const date=dateLabel(r.created);grouped[date]=(grouped[date]||0)+r.count;}
   const total=rows.reduce((sum,r)=>sum+r.count,0);
-  const body=state.status==='error'?'<p class="muted">การแจ้งเตือนจะแสดงที่นี่เมื่อพร้อม</p>':total?'<p class="muted">คุณได้รับฟีดแบ็ก '+total+' ชุดในช่วง 30 วันที่ผ่านมา</p>'+Object.entries(grouped).map(([day,count])=>'<div class="notification-item"><span>วันที่ส่ง '+e(day)+'</span><strong>ฟีดแบ็ก '+count+' ชุด</strong></div>').join(''):'<p class="muted">ยังไม่มีฟีดแบ็กใหม่ในช่วง 30 วันที่ผ่านมา</p>';
+  const body=returnedNotice()+(state.status==='error'?'<p class="muted">การแจ้งเตือนจะแสดงที่นี่เมื่อพร้อม</p>':total?'<p class="muted">คุณได้รับฟีดแบ็ก '+total+' ชุดในช่วง 30 วันที่ผ่านมา</p>'+Object.entries(grouped).map(([day,count])=>'<div class="notification-item"><span>วันที่ส่ง '+e(day)+'</span><strong>ฟีดแบ็ก '+count+' ชุด</strong></div>').join(''):'<p class="muted">ยังไม่มีฟีดแบ็กใหม่ในช่วง 30 วันที่ผ่านมา</p>');
   if(state.status==='ready')try{localStorage.setItem(ui.notificationKey(),String(Date.now()));}catch{}
-  ui.showDialog('<h2 id="modal-title">การแจ้งเตือน</h2>'+body+'<div class="notification-actions"><button class="danger" id="close-live-notifications" type="button">ปิด</button></div>',dialog=>{dialog.querySelector('#close-live-notifications').onclick=()=>{dialog.close();emit();};},'notification-dialog',false);
+  ui.showDialog('<h2 id="modal-title">การแจ้งเตือน</h2>'+body+'<div class="notification-actions"><button class="danger" id="close-live-notifications" type="button">ปิด</button></div>',dialog=>{const returnedButton=dialog.querySelector('[data-nav="results"]');if(returnedButton)returnedButton.onclick=()=>{dialog.close();ui.openHistory?.();};dialog.querySelector('#close-live-notifications').onclick=()=>{dialog.close();emit();};},'notification-dialog',false);
+ }
+ function returnedCount(){return history().filter(h=>h.returns?.length).length;}
+ function returnedNotice(){return returnedCount()?'<section class="card returned-notice"><h2>HR ขอข้อมูลเพิ่มเติม '+returnedCount()+' รายการ</h2><p>เปิดประวัติการประเมินเพื่อดูสิ่งที่ต้องเพิ่ม และทบทวนจากเหตุการณ์จริงก่อนส่งอีกครั้ง</p><button class="primary" data-nav="results">ดูรายการที่ส่งกลับ</button></section>':'';}
+ function correctReturn(id,ui){
+  const entry=history().find(h=>h.assessment_id===id&&h.returns?.length);
+  if(!entry)return;
+  const indices=new Set(entry.returns.map(r=>r.index));
+  ui.showDialog(`<h2 id="modal-title">เพิ่มข้อมูลให้ HR ตรวจสอบ</h2><p>${e(entry.name)} · ${e(entry.department)}</p><p class="muted">ระบุเหตุการณ์ที่เกิดขึ้นจริงพร้อมชื่องาน ช่วงวันที่ จำนวนครั้ง และผลต่องาน ทบทวนว่าคะแนนสะท้อนข้อเท็จจริงที่สังเกตได้</p>
+   ${entry.returns.map(r=>{const a=entry.answers[r.index];return `<section class="return-answer"><h3>${e(dimensionLabel(r.dimension))}</h3><p class="notice">HR ขอเพิ่ม ${e(r.request)}</p><div class="field"><label for="return-score-${r.index}">คะแนนที่ทบทวนแล้ว</label><select id="return-score-${r.index}">${[1,2,3,4,5].map(n=>`<option value="${n}" ${a.score===n?'selected':''}>${n} ดาว</option>`).join('')}</select></div><div class="field"><label for="return-timeline-${r.index}">วันที่หรือช่วงวันที่ *</label><input id="return-timeline-${r.index}" value="${e(a.timeline||'')}" maxlength="180" required></div><div class="field"><label for="return-reason-${r.index}">เหตุผลและรายละเอียดเหตุการณ์ *</label><textarea id="return-reason-${r.index}" maxlength="500" required>${e(a.reason)}</textarea></div><div class="field"><label for="return-evidence-${r.index}">ลิงก์รูป คลิป หรือแชท (ไม่บังคับ)</label><textarea id="return-evidence-${r.index}" maxlength="2000">${e(a.evidence||'')}</textarea></div></section>`;}).join('')}
+   <p id="return-error" class="error" role="alert" hidden></p><div class="form-actions"><button id="return-cancel" class="secondary">ยกเลิก</button><button id="return-send" class="primary">ส่งข้อมูลเพิ่มให้ HR</button></div>`,dialog=>{
+   dialog.querySelector('#return-cancel').onclick=()=>dialog.close();
+   dialog.querySelector('#return-send').onclick=async()=>{
+    const scores=entry.answers.map(a=>a.score),reasons=entry.answers.map(a=>a.reason),timelines=entry.answers.map(a=>a.timeline||''),evidence=entry.answers.map(a=>a.evidence||'');
+    const error=dialog.querySelector('#return-error'),button=dialog.querySelector('#return-send');
+    for(const i of indices){scores[i]=Number(dialog.querySelector('#return-score-'+i).value);reasons[i]=dialog.querySelector('#return-reason-'+i).value.trim();timelines[i]=dialog.querySelector('#return-timeline-'+i).value.trim();evidence[i]=dialog.querySelector('#return-evidence-'+i).value.trim();}
+    if([...indices].some(i=>!reasons[i]||!timelines[i])){error.hidden=false;error.textContent='ระบุเหตุผลและช่วงวันที่ให้ครบทุกหัวข้อที่ถูกส่งกลับ';return;}
+    button.disabled=true;
+    try{
+     const result=await root.GlowLogin.request('/me/returns/'+encodeURIComponent(id),{method:'POST',body:{target_id:entry.target,round:entry.round,context:entry.context||'',scores,reasons,timelines,evidence}});
+     if(!result.persisted||!validHistory(result.history_entry))throw Error('ยังยืนยันการบันทึกไม่ได้ กรุณาลองอีกครั้ง');
+     confirmedHistory=confirmedHistory.filter(h=>h.target!==entry.target||h.round!==entry.round);confirmedHistory.push(result.history_entry);
+     dialog.close();await load();ui.toast('ส่งข้อมูลเพิ่มให้ HR ตรวจสอบแล้ว');
+    }catch(err){error.hidden=false;error.textContent=err.message;button.disabled=false;}
+   };
+  },'return-dialog',false);
  }
  function bind(ui){
+  document.querySelectorAll('[data-return-id]').forEach(b=>b.onclick=()=>correctReturn(b.dataset.returnId,ui));
   const dashboardRound=document.querySelector('#dashboard-round');
   if(dashboardRound){
    document.querySelectorAll('[data-dashboard-round]').forEach(button=>button.onclick=()=>{
@@ -341,20 +369,29 @@
   });
   document.querySelectorAll('[data-live-review]').forEach(b=>b.onclick=()=>{
    const id=b.dataset.liveReview,decision=b.dataset.decision,row=state.data?.reviews.find(r=>r.record_id===id);
-   if(!row||row.status!=='รอ HR ตรวจสอบ')return;
-   const rejected=decision==='rejected',needsNote=rejected||state.data.approval_note_optional!==true;
+   if(!row||!['รอ HR ตรวจสอบ','ผ่านอัตโนมัติ'].includes(row.status))return;
+   const rejected=decision==='rejected',needsNote=rejected;
    const label=rejected?'ไม่อนุมัติ':'อนุมัติ';
-   const noteField=needsNote?'<div class="field"><label for="live-review-note">'+(rejected?'เหตุผลที่ไม่อนุมัติ':'ผลตรวจสอบ')+'</label><textarea id="live-review-note" maxlength="500" required></textarea></div>':'';
-   ui.showDialog('<h2 id="modal-title">'+label+' · '+e(row.dimension)+'</h2><p>'+e(row.name)+' · '+row.score+' ดาว</p>'+noteField+'<p id="live-review-error" class="error" role="alert" hidden></p><div class="form-actions"><button class="secondary" id="cancel-live-review" type="button">ยกเลิก</button><button class="'+(rejected?'danger':'primary')+'" id="save-live-review" type="button">ยืนยัน'+label+'</button></div>',dialog=>{
+   const noteField=rejected?`<fieldset class="rejection-types"><legend>ประเภทการปฏิเสธ</legend>
+    <label><input type="radio" name="rejection-type" value="incomplete" required> ข้อมูลไม่ครบถ้วน — ส่งกลับให้ผู้ประเมินเพิ่มข้อมูล</label>
+    <label><input type="radio" name="rejection-type" value="inaccurate" required> ข้อเท็จจริงไม่ถูกต้อง — เก็บผลไว้ใน HR</label></fieldset>
+    <div class="field"><label id="review-note-label" for="live-review-note">เหตุผล / ข้อมูลที่ต้องการเพิ่ม</label><textarea id="live-review-note" maxlength="500" required placeholder="หากข้อมูลไม่ครบ ให้ระบุว่าต้องการชื่องาน ช่วงวันที่ เหตุการณ์ หรือจำนวนครั้งใดเพิ่มเติม"></textarea><p class="muted" id="review-return-help">กรณีข้อมูลไม่ครบ ผู้ประเมินจะเห็นข้อความนี้เพื่อแก้ไข ส่วนข้อเท็จจริงไม่ถูกต้องจะเก็บไว้ให้ HR</p></div>`:'';
+   ui.showDialog('<h2 id="modal-title">'+label+' · '+e(dimensionLabel(row.dimension))+'</h2><p>'+e(row.name)+' · '+row.score+' ดาว</p>'+noteField+'<p id="live-review-error" class="error" role="alert" hidden></p><div class="form-actions"><button class="secondary" id="cancel-live-review" type="button">ยกเลิก</button><button class="'+(rejected?'danger':'primary')+'" id="save-live-review" type="button">ยืนยัน'+label+'</button></div>',dialog=>{
+    dialog.querySelectorAll('input[name="rejection-type"]').forEach(input=>input.onchange=()=>{
+     dialog.querySelector('#review-note-label').textContent=input.value==='incomplete'?'ข้อมูลที่ต้องการให้ผู้ประเมินเพิ่ม *':'เหตุผลที่ข้อเท็จจริงไม่ถูกต้อง *';
+     dialog.querySelector('#review-return-help').textContent=input.value==='incomplete'?'ข้อความนี้จะแสดงให้ผู้ประเมินเพื่อเพิ่มข้อมูลและส่งใหม่':'เก็บเหตุผลนี้ไว้ให้ HR ตรวจสอบ';
+    });
     dialog.querySelector('#cancel-live-review').onclick=()=>dialog.close();
     dialog.querySelector('#save-live-review').onclick=async()=>{
+     const rejectionType=dialog.querySelector('input[name="rejection-type"]:checked')?.value;
      const field=dialog.querySelector('#live-review-note'),note=field?.value.trim(),error=dialog.querySelector('#live-review-error'),button=dialog.querySelector('#save-live-review');
+     if(rejected&&!rejectionType){error.hidden=false;error.textContent='กรุณาเลือกประเภทการปฏิเสธ';return;}
      if(needsNote&&!note){error.hidden=false;error.textContent=rejected?'กรุณาระบุเหตุผลที่ไม่อนุมัติ':'กรุณาระบุผลตรวจสอบ';field.focus();return;}
      button.disabled=true;
-     try{await root.GlowLogin.request('/hr/reviews/'+encodeURIComponent(id),{method:'POST',body:note?{decision,note}:{decision}});dashboard={status:'idle',data:null,round:'',error:''};dialog.close();await load();ui.toast('บันทึกผลตรวจสอบใน Base แล้ว');}catch(err){button.disabled=false;error.hidden=false;error.textContent=err.message;}
+     try{await root.GlowLogin.request('/hr/reviews/'+encodeURIComponent(id),{method:'POST',body:rejected?{decision,note,rejection_type:rejectionType}:{decision}});dashboard={status:'idle',data:null,round:'',error:''};dialog.close();await load();ui.toast('บันทึกผลตรวจสอบใน Base แล้ว');}catch(err){button.disabled=false;error.hidden=false;error.textContent=err.message;}
     };
    });
   });
  }
- root.CubicScores={configure:value=>{hooks=value;},start:()=>{reset();return load();},reset,load,refreshDashboard,ready,round,notice,submit,home,hrView,bind,openNotifications,pendingCount,status:()=>state.status,data:()=>state.data,sending:()=>sending,refreshing:()=>refreshing,history,historyAvailable:()=>Array.isArray(state.data?.history)||confirmedHistory.length>0};
+ root.CubicScores={configure:value=>{hooks=value;},start:()=>{reset();return load();},reset,load,refreshDashboard,ready,round,notice,submit,home,hrView,bind,openNotifications,pendingCount,returnedCount,status:()=>state.status,data:()=>state.data,sending:()=>sending,refreshing:()=>refreshing,history,historyAvailable:()=>Array.isArray(state.data?.history)||confirmedHistory.length>0};
 })(window);

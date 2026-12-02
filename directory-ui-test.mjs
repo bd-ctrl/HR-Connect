@@ -70,7 +70,7 @@ function fixture(mode = 'success', accountDrafts = new Map()) {
         ok:true,employee:{id:'rec-self',nickname:isHR?'ADMIN':mode==='nickname-escape'?'<img src=x onerror="bad()">':'ผู้ทดสอบ',department:isHR?'HR':'BA',role:isHR?'admin':'employee'},
         ...(mode==='no-session'?{}:{session_token:'test-session-token',expires_in:900})
       });
-      if(url.endsWith('/hr/state'))return Response.json({ok:true,round:'2026-10',policy:{version:'test',minimum_raters:3},reviews:reviewAssessments.map(({answers,...person})=>({...person,...answers[0]})),review_assessments:reviewAssessments,storage_private:true,dashboard_available:mode==='hr-dashboard',score_table_id:'tblScores',setup_required:mode==='hr-wrong-type'||!setupPrepared||mode==='hr-setup-stale',missing:setupPrepared&&mode!=='hr-setup-stale'?[]:['CC_รหัสผู้รับ'],invalid_fields:mode==='hr-wrong-type'?['คะแนนดาว']:[]});
+      if(url.endsWith('/hr/state'))return Response.json({ok:true,round:'2026-10',policy:{version:'test',minimum_raters:3},reviews:reviewAssessments.map(({answers,...person})=>({...person,...answers[0]})),review_assessments:reviewAssessments,storage_private:true,dashboard_available:mode==='hr-dashboard',hr_verified_only:mode==='hr-dashboard',review_returns:true,score_table_id:'tblScores',setup_required:mode==='hr-wrong-type'||!setupPrepared||mode==='hr-setup-stale',missing:setupPrepared&&mode!=='hr-setup-stale'?[]:['CC_รหัสผู้รับ'],invalid_fields:mode==='hr-wrong-type'?['คะแนนดาว']:[]});
       if(new URL(url).pathname==='/hr/heatmap'){
         const round=new URL(url).searchParams.get('round')||'2026-10',current=round==='2026-10';
         return Response.json({
@@ -176,7 +176,7 @@ ok(!f.q('#app').innerHTML.includes('id="collaborated"'));
 f.run("form.scores=[4,4,5];form.reasons=['','',''];form.collaborated=false");
 await f.q('#review-form').handlers.click();
 ok(f.run('stage')==='review');
-ok(f.q('#app').innerHTML.includes('ผู้รับเห็นคะแนนเมื่อผู้ประเมินในด้านนั้นครบเกณฑ์'));
+ok(f.q('#app').innerHTML.includes('ผู้รับเห็นค่าเฉลี่ยเมื่อมีผู้ประเมินอย่างน้อย 3 คนในด้านนั้น'));
 ok(f.q('#app').innerHTML.includes('ยืนยันส่งการประเมิน'));
 f.run('showDialog=content=>{globalThis.savedDialog=content}');
 await f.q('#submit-form').handlers.click();
@@ -403,11 +403,11 @@ ok((queueHtml.match(/class="card hr-review-card"/g)||[]).length===2);
 ok(queueHtml.includes('ผู้รับอีกคน')&&queueHtml.includes('วันที่ประเมินล่าสุด'));
 ok((queueHtml.match(/ผู้รับตัวอย่าง/g)||[]).length===1&&queueHtml.includes('วันที่ประเมิน'));
 ok(queueHtml.indexOf('ความถูกต้อง')<queueHtml.indexOf('การสื่อสาร')&&queueHtml.indexOf('การสื่อสาร')<queueHtml.indexOf('ความเร็ว'));
-ok((queueHtml.match(/data-decision="approved"/g)||[]).length===3);
+ok((queueHtml.match(/data-decision="approved"/g)||[]).length===5);
 ok(hrDashboard.calls.some(c=>c.url.endsWith('/hr/heatmap?round=2025-10')));
 ok(hrDashboard.q('#app').innerHTML.includes('ผู้ส่งการประเมิน</h2><p><strong>0</strong>')&&!hrDashboard.q('#app').innerHTML.includes('ชื่อทดสอบ'));
 const legacyDashboard=fixture('hr-legacy');await legacyDashboard.login();await tick();legacyDashboard.run("go('hr')");await tick();
-ok(legacyDashboard.q('#app').innerHTML.includes('Worker รุ่น scores-v3')&&!legacyDashboard.calls.some(c=>c.url.includes('/hr/heatmap')));
+ok(legacyDashboard.q('#app').innerHTML.includes('Worker รุ่น hr-review-returns')&&!legacyDashboard.calls.some(c=>c.url.includes('/hr/heatmap')));
 
 const rolePicker=fixture('dual-role');
 await rolePicker.login();
