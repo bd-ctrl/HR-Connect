@@ -511,13 +511,14 @@ ok(JSON.parse(inaccurate.calls.find(c=>c.url.includes('/hr/reviews/')).options.b
 inaccurate.q('[data-review-tab="reviewed"]').onclick();ok(inaccurate.q('#app').innerHTML.includes('ตรวจแล้วเป็นระบบภายนอกขัดข้อง'));
 const employeeReturn=fixture('returned-request'),employeeDialogs=employeeReturn.captureDialogs();await employeeReturn.login();await tick();
 ok(employeeDialogs.length===1&&employeeDialogs[0].html.includes('HR ขอข้อมูลเพิ่มเติม'));
+ok(!employeeReturn.q('#app').innerHTML.includes('returned-notice')&&!employeeReturn.q('#app').innerHTML.includes('data-open-return-details'));
 ok(employeeDialogs[0].html.includes('return-popup-details')&&employeeDialogs[0].html.includes('ดูรายละเอียดเพิ่มเติม'));
 await employeeReturn.run('window.CubicScores.load({quiet:true})');ok(employeeDialogs.length===1);
 employeeDialogs[0].querySelector('#return-popup-details').onclick();dialog=employeeDialogs.at(-1);
 ok(dialog.html.includes('เพื่อนร่วมงานทดสอบ')&&dialog.html.includes('3 ดาว'));
 ok(dialog.html.includes('&lt;script&gt;')&&!dialog.html.includes('<script>'));
 dialog.querySelector('#return-details-close').onclick();
-employeeReturn.q('[data-open-return-details="true"]').onclick();ok(employeeDialogs.length===3);
+employeeReturn.q('#notifications').handlers.click();await tick();dialog=employeeDialogs.at(-1);dialog.querySelector('[data-open-return-details]').onclick();ok(employeeDialogs.length===4);
 dialog=employeeDialogs.at(-1);dialog.querySelectorAll('[data-return-detail-id]')[0].onclick();dialog=employeeDialogs.at(-1);
 ok(dialog.html.includes('เหตุผลและรายละเอียดเหตุการณ์')&&!dialog.html.includes('return-timeline-'));
 ok(dialog.html.includes('ตัวอย่าง:')&&dialog.html.includes('งานสรุปยอดสาขา')&&dialog.html.includes('ไม่จำเป็นต้องระบุวันที่'));
