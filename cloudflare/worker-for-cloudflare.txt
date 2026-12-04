@@ -230,7 +230,7 @@ async function employeeList(request, env, cfg) {
 // Score fields are separate from the employee registry; no citizen ID is written here.
 const DIMENSIONS = ['ความเร็ว', 'ความถูกต้อง', 'การสื่อสาร'];
 const ROUND_PATTERN = /^20\d{2}-(0[1-9]|1[0-2])$/;
-const REVIEW = {auto:'ผ่านอัตโนมัติ', pending:'รอ HR ตรวจสอบ', approved:'อนุมัติ', rejected:'ไม่อนุมัติ'};
+const REVIEW = {auto:'ผ่านอัตโนมัติ', pending:'รอ HR ตรวจสอบ', approved:'อนุมัติ', rejected:'ไม่อนุมัติ', returned:'ส่งกลับเพื่อเพิ่มข้อมูล'};
 const SCORE_FIELDS = {
   submission:['รหัสแบบประเมิน',1,[1]], round:['รอบประเมิน',1,[1,3]],
   name:['ผู้ถูกประเมิน',1,[1]], department:['แผนกผู้ถูกประเมิน',1,[1,3]],
@@ -251,7 +251,7 @@ function scoreConfig(env) {
   if (!ROUND_PATTERN.test(round) || !Number.isInteger(minimum) || minimum < 1 || minimum > 20 || !['open','review','released'].includes(state)) {
     throw new APIError(503,'invalid_score_configuration','ค่ารอบประเมินไม่ถูกต้อง กรุณาติดต่อ HR');
   }
-  return {round, minimum, state, policy:'base-v1/min-'+minimum, private:env.SCORE_STORAGE_PRIVATE === 'true'};
+  return {round, minimum, state, policy:'base-v2/min-'+Math.max(3,minimum), private:env.SCORE_STORAGE_PRIVATE === 'true'};
 }
 function requirePrivate(cfg) {
   if (!cfg.private) throw new APIError(503,'score_storage_not_private','ระบบคะแนนยังไม่พร้อมใช้งาน กรุณาให้ HR ตรวจการจำกัดสิทธิ์ Base');
@@ -360,9 +360,24 @@ async function scoreRows(env, conditions) {
   return rows;
 }
 function manifestOf(r) {
-  try { const m=JSON.parse(textValue(r.fields?.[sf('manifest')]));return m?.v===1 && /^base-v1\/min-(?:[1-9]|1\d|20)$/.test(m.policy||'') && typeof m.hash==='string' && /^[a-f0-9]{64}$/.test(m.hash) && Number.isFinite(Date.parse(m.created)) ? m : null; } catch {return null;}
+  try { const m=JSON.parse(textValue(r.fields?.[sf('manifest')]));return m?.v===1 && /^base-v[12]\/min-(?:[1-9]|1\d|20)$/.test(m.policy||'') && typeof m.hash==='string' && /^[a-f0-9]{64}$/.test(m.hash) && Number.isFinite(Date.parse(m.created)) ? m : null; } catch {return null;}
 }
-function canonical(a) { return JSON.stringify([a.round,a.target,a.rater,a.name,a.department,a.context,a.scores,a.reasons]); }
+function canonical(a) {
+  const values=[a.round,a.target,a.rater,a.name,a.department,a.context,a.scores,a.reasons];
+  if(a.details)values.push(a.details);
+  return JSON.stringify(values);
+}
+function evidenceLinks(value) {
+  if(typeof value!=='string'||value.length>2000)throw new APIError(400,'invalid_evidence','ลิงก์หลักฐานยาวเกินไป');
+  const links=value.trim().split(/\s+/).filter(Boolean);
+  if(links.length>5||links.some(link=>{try{return new URL(link).protocol!=='https:';}catch{return true;}}))throw new APIError(400,'invalid_evidence','ใช้ลิงก์ https ของรูป คลิป หรือแชท ไม่เกิน 5 ลิงก์');
+  return value.trim();
+}
+function assessmentDetails(body) {
+  const timelines=body.timelines??['','',''], evidence=body.evidence??['','',''];
+  if(!Array.isArray(timelines)||timelines.length!==3||timelines.some(t=>typeof t!=='string'||t.length>180)||!Array.isArray(evidence)||evidence.length!==3)throw new APIError(400,'invalid_details','กรุณาระบุช่วงวันที่และหลักฐานให้ถูกต้อง');
+  return {timelines:timelines.map(t=>t.trim()),evidence:evidence.map(evidenceLinks)};
+}
 async function groups(rows) {
   const buckets=new Map(), out=[];
   for (const r of rows) {
@@ -383,21 +398,21 @@ async function groups(rows) {
     if (invalid) continue;
     const first=chosen[0],f=first.fields,m=manifestOf(first);
     if (!m || chosen.some(r=>JSON.stringify(manifestOf(r))!==JSON.stringify(m))) continue;
-    const a={id,round:textValue(f[sf('round')]),target:textValue(f[sf('target')]),rater:textValue(f[sf('rater')]),name:textValue(f[sf('name')]),department:textValue(f[sf('department')]),context:textValue(f[sf('context')]),created:m.created,policy:m.policy,scores:chosen.map(r=>Number(textValue(r.fields?.[sf('score')]))),reasons:chosen.map(r=>textValue(r.fields?.[sf('reason')])),rows:chosen};
+    const a={id,round:textValue(f[sf('round')]),target:textValue(f[sf('target')]),rater:textValue(f[sf('rater')]),name:textValue(f[sf('name')]),department:textValue(f[sf('department')]),context:textValue(f[sf('context')]),created:m.created,policy:m.policy,...(m.details?{details:m.details}:{}),scores:chosen.map(r=>Number(textValue(r.fields?.[sf('score')]))),reasons:chosen.map(r=>textValue(r.fields?.[sf('reason')])),rows:chosen};
     if (!a.target || !a.rater || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(a.round) || a.scores.some(s=>!Number.isInteger(s)||s<1||s>5) || a.scores.some((s,i)=>s<=3&&!a.reasons[i])) continue;
     if (chosen.some(r=>['round','target','rater','name','department','context'].some(k=>textValue(r.fields?.[sf(k)])!==textValue(f[sf(k)])))) continue;
     if (await hash(canonical(a)) !== m.hash) continue;
     out.push(a);
   }
   const unique=new Map();
-  for (const a of out.sort((a,b)=>a.created.localeCompare(b.created)||a.id.localeCompare(b.id))) {
+  for (const a of out.sort((a,b)=>(Number(b.details?.revision)||0)-(Number(a.details?.revision)||0)||a.created.localeCompare(b.created)||a.id.localeCompare(b.id))) {
     const key=a.round+'|'+a.target+'|'+a.rater;
     if (!unique.has(key)) unique.set(key,a);
   }
   return [...unique.values()];
 }
 function validateAssessment(body) {
-  if (Object.keys(body).some(k=>!['target_id','round','scores','reasons','context'].includes(k))) throw new APIError(400,'invalid_assessment','ข้อมูลแบบประเมินไม่ถูกต้อง');
+  if (Object.keys(body).some(k=>!['target_id','round','scores','reasons','context','timelines','evidence'].includes(k))) throw new APIError(400,'invalid_assessment','ข้อมูลแบบประเมินไม่ถูกต้อง');
   if (typeof body.target_id!=='string' || !/^[\w-]{3,100}$/.test(body.target_id) || typeof body.round!=='string') throw new APIError(400,'invalid_assessment','กรุณาเลือกผู้รับและรอบประเมิน');
   if (!Array.isArray(body.scores) || body.scores.length!==3 || body.scores.some(s=>!Number.isInteger(s)||s<1||s>5)) throw new APIError(400,'invalid_scores','กรุณาให้คะแนนครบ 3 ด้าน ตั้งแต่ 1–5 ดาว');
   if (!Array.isArray(body.reasons) || body.reasons.length!==3 || body.reasons.some(r=>typeof r!=='string'||r.length>500) || body.scores.some((s,i)=>s<=3&&!body.reasons[i].trim())) throw new APIError(400,'reason_required','คะแนน 1–3 ดาวต้องมีเหตุผลแยกแต่ละด้าน');
@@ -447,13 +462,14 @@ async function assessmentDraft(request, env, cfg, target) {
   const body = await bodyJSON(request);
   if (sc.state !== 'open' || body.round !== sc.round) throw new APIError(409, 'round_closed', 'รอบประเมินเปลี่ยนแล้ว กรุณาโหลดหน้าใหม่');
   const { scores, reasons, context, revision } = body;
+  const details=assessmentDetails(body);
   if (!Array.isArray(scores) || scores.length !== 3 || scores.some(s => s !== null && (!Number.isInteger(s) || s < 1 || s > 5)) ||
       !Array.isArray(reasons) || reasons.length !== 3 || reasons.some(r => typeof r !== 'string' || r.length > 500) ||
       typeof context !== 'string' || context.length > 180 || !Number.isSafeInteger(revision) || revision < 0 || revision === Number.MAX_SAFE_INTEGER) {
     throw new APIError(400, 'invalid_draft', 'ข้อมูลแบบร่างไม่ถูกต้อง');
   }
   await eligibleTarget(env, cfg, who, target);
-  const payload = JSON.stringify({ scores, reasons, context });
+  const payload = JSON.stringify({ scores, reasons, context, ...details });
   const updatedAt = new Date().toISOString();
   const row = revision === 0
     ? await db.prepare(`INSERT INTO assessment_drafts (owner, round, target, payload, revision, updated_at)
@@ -476,17 +492,19 @@ async function submitAssessment(request,env,cfg) {
   const conditions=[{field_name:sf('submission'),operator:'is',value:[id]}];
   const existing=await scoreRows(env,conditions),first=existing.find(manifestOf);
   const snap=first?.fields;
-  const a={id,round:sc.round,target:target.id,rater:rk,name:snap?textValue(snap[sf('name')]):target.nickname,department:snap?textValue(snap[sf('department')]):target.department,context:(body.context||'').trim(),scores:body.scores,reasons:body.reasons.map(r=>r.trim()),created:first?manifestOf(first).created:new Date().toISOString(),policy:sc.policy};
+  const details=first&&!manifestOf(first).details?undefined:{...assessmentDetails(body),revision:0};
+  if(!first&&body.scores.some((score,i)=>score<=3&&!details.timelines[i]))throw new APIError(400,'timeline_required','คะแนน 1–3 ดาวต้องระบุวันที่หรือช่วงวันที่ของเหตุการณ์');
+  const a={id,round:sc.round,target:target.id,rater:rk,name:snap?textValue(snap[sf('name')]):target.nickname,department:snap?textValue(snap[sf('department')]):target.department,context:(body.context||'').trim(),scores:body.scores,reasons:body.reasons.map(r=>r.trim()),created:first?manifestOf(first).created:new Date().toISOString(),policy:sc.policy,...(details?{details}:{})};
   const digest=await hash(canonical(a));
   if (existing.some(r=>manifestOf(r)?.hash!==digest)) throw new APIError(409,'already_assessed','มีผลประเมินของคุณสำหรับคนนี้ในรอบนี้แล้ว คะแนนเดิมจะไม่ถูกเขียนทับ');
-  let m=JSON.stringify({v:1,hash:digest,created:a.created,policy:a.policy});
+  let m=JSON.stringify({v:1,hash:digest,created:a.created,policy:a.policy,...(a.details?{details:a.details}:{})});
   for (let i=0;i<3;i++) {
     const found=existing.filter(r=>textValue(r.fields?.[sf('dimension')])===DIMENSIONS[i]);
     if (found.length) {
       if (found.some(r=>Number(textValue(r.fields?.[sf('score')]))!==a.scores[i]||textValue(r.fields?.[sf('reason')])!==a.reasons[i])) throw new APIError(409,'conflicting_assessment','ข้อมูลการส่งครั้งก่อนขัดกัน กรุณาติดต่อ HR');
       continue;
     }
-    const vals={submission:id,round:a.round,target:a.target,rater:a.rater,name:a.name,department:a.department,dimension:DIMENSIONS[i],score:a.scores[i],reason:a.reasons[i],context:a.context,status:a.scores[i]>=4?REVIEW.auto:REVIEW.pending,manifest:m,created:a.created};
+    const vals={submission:id,round:a.round,target:a.target,rater:a.rater,name:a.name,department:a.department,dimension:DIMENSIONS[i],score:a.scores[i],reason:a.reasons[i],context:a.context,status:REVIEW.pending,manifest:m,created:a.created};
     const fields=Object.fromEntries(Object.entries(vals).map(([k,v])=>[sf(k),fieldValue(map,k,v)]));
     const u=new URL(recordURL(env,env.LARK_SCORE_TABLE_ID,'/records'));u.searchParams.set('client_token',await uuid('answer|'+id+'|'+i));
     const d=await baseCall(env,u,'POST',{fields});
@@ -509,15 +527,17 @@ async function submitAssessment(request,env,cfg) {
   return {ok:true,assessment_id:id,persisted:true,answers:3,created:saved.created,history_entry:historyEntry(saved)};
 }
 function historyEntry(a) {
-  // Only the authenticated sender receives this projection via their own history/receipt.
-  return {target:a.target,name:a.name,department:a.department,round:a.round,created:a.created,context:a.context,answers:DIMENSIONS.map((dimension,i)=>({dimension,score:a.scores[i],reason:a.reasons[i]}))};
+  // Only returned items expose the HR request to their authenticated author.
+  const returns=a.rows.flatMap((row,i)=>textValue(row.fields?.[sf('status')])===REVIEW.returned?
+    [{record_id:row.record_id,index:i,dimension:DIMENSIONS[i],request:textValue(row.fields?.[sf('note')])}]:[]);
+  return {assessment_id:a.id,target:a.target,name:a.name,department:a.department,round:a.round,created:a.created,context:a.context,
+    answers:DIMENSIONS.map((dimension,i)=>({dimension,score:a.scores[i],reason:a.reasons[i],timeline:a.details?.timelines?.[i]||'',evidence:a.details?.evidence?.[i]||''})),
+    returns};
 }
 function visibleAnswer(a,i) {
-  const fields = a.rows[i].fields;
-  const status = textValue(fields?.[sf('status')]);
-  const reviewed = textValue(fields?.[sf('reviewer')]) && textValue(fields?.[sf('reviewedAt')]);
-  return (a.scores[i] >= 4 && status === REVIEW.auto) ||
-    (status === REVIEW.approved && Boolean(reviewed || textValue(fields?.[sf('note')])));
+  const fields=a.rows[i].fields;
+  return textValue(fields?.[sf('status')])===REVIEW.approved &&
+    Boolean(textValue(fields?.[sf('reviewer')])&&textValue(fields?.[sf('reviewedAt')]));
 }
 function receivedFeedback(all, minimum) {
   const rounds = new Map(), visible = [];
@@ -549,7 +569,7 @@ function previousRound(round) {const [y,m]=round.split('-').map(Number);return m
 function summary(all,round,minimum) {
   const rows=all.filter(a=>a.round===round),n=new Set(rows.map(a=>a.rater)).size;
   // Keep the stored policy for historical feedback; mixed versions use the stricter gate.
-  if (rows.length) minimum=Math.max(...rows.map(a=>Number(/^base-v1\/min-(\d+)$/.exec(a.policy||'')?.[1]||3)));
+  if (rows.length) minimum=Math.max(3,minimum,...rows.map(a=>Number(/^base-v[12]\/min-(\d+)$/.exec(a.policy||'')?.[1]||3)));
   const dims=DIMENSIONS.map((name,i)=>{
     const valid=rows.filter(a=>visibleAnswer(a,i));
     const count=new Set(valid.map(a=>a.rater)).size;
@@ -571,22 +591,22 @@ async function employeeState(request,env,cfg) {
 }
 async function hrState(request,env,cfg) {
   await actor(request,env,cfg,true);const sc=scoreConfig(env),map=await schema(env),missing=missingFields(map),invalid=invalidFields(map);
-  const state = {ok:true,setup_required:!!(missing.length||invalid.length),missing,invalid_fields:invalid,score_table_id:env.LARK_SCORE_TABLE_ID,storage_private:sc.private,round:sc.round,round_state:sc.state,policy:{version:sc.policy,minimum_raters:sc.minimum},approval_note_optional:true,heatmap_available:true,dashboard_available:true};
+  const state = {ok:true,setup_required:!!(missing.length||invalid.length),missing,invalid_fields:invalid,score_table_id:env.LARK_SCORE_TABLE_ID,storage_private:sc.private,round:sc.round,round_state:sc.state,policy:{version:sc.policy,minimum_raters:sc.minimum},approval_note_optional:true,heatmap_available:true,dashboard_available:true,review_returns:true,hr_verified_only:true};
   if (state.setup_required || !sc.private) return {...state,reviews:[]};
   validateSchema(map);
   const all=await groups(await scoreRows(env,[{field_name:sf('round'),operator:'is',value:[sc.round]}]));
   const pendingPeople=new Set(),approvedPeople=new Set();
-  const review_assessments=all.filter(a=>a.scores.some(score=>score<=3)).map(a=>{
+  const review_assessments=all.map(a=>{
     const {target,name,department,context,created}=a;
     const answers=a.rows.map((r,i)=>{
       const status=textValue(r.fields?.[sf('status')]);
-      if(a.scores[i]<=3&&status===REVIEW.pending)pendingPeople.add(a.target);
-      if(a.scores[i]<=3&&status===REVIEW.approved)approvedPeople.add(a.target);
-      return {record_id:r.record_id,dimension:DIMENSIONS[i],score:a.scores[i],reason:a.reasons[i],status,note:textValue(r.fields?.[sf('note')])};
+      if([REVIEW.pending,REVIEW.auto].includes(status))pendingPeople.add(a.target);
+      if(status===REVIEW.approved)approvedPeople.add(a.target);
+      return {record_id:r.record_id,dimension:DIMENSIONS[i],score:a.scores[i],reason:a.reasons[i],timeline:a.details?.timelines?.[i]||'',evidence:a.details?.evidence?.[i]||'',status,note:textValue(r.fields?.[sf('note')])};
     });
     return {target,name,department,context,created,answers};
   });
-  const reviews=review_assessments.flatMap(({answers,...assessment})=>answers.filter(a=>a.score<=3).map(a=>({...assessment,...a})));
+  const reviews=review_assessments.flatMap(({answers,...assessment})=>answers.map(a=>({...assessment,...a})));
   for (const target of pendingPeople) approvedPeople.delete(target);
   return {...state,reviews,review_assessments,review_people:{pending:pendingPeople.size,approved:approvedPeople.size}};
 }
@@ -617,7 +637,7 @@ async function hrDashboardAssessments(request, env, cfg, round) {
   requirePrivate(sc);
   validateSchema(await schema(env));
   const all = await groups(await scoreRows(env, round ? [{field_name:sf('round'),operator:'is',value:[round]}] : []));
-  return {current:sc.round,all};
+  return {current:sc.round,all:all.filter(a=>a.rows.some((_,i)=>visibleAnswer(a,i)))};
 }
 
 function dashboardSummary(assessments) {
@@ -670,7 +690,9 @@ async function hrDashboardDetails(request, env, cfg, scope) {
     const aliases=new Map([...new Set(assessments.map(a=>a.rater))].map((key,i)=>[key,'ผู้ประเมิน '+String(i+1).padStart(3,'0')]));
     const submissions=assessments.map(({id,target,rater,name,department,created,context,scores,reasons,rows})=>({
       id,target,rater:aliases.get(rater),name,department,created,context,
-      answers:rows.map((row,i)=>{
+      answers:rows.flatMap((row,i)=>{
+        const assessment={scores,rows};
+        if(!visibleAnswer(assessment,i))return [];
         const f=row.fields||{};
         const reviewed=textValue(f[sf('reviewedAt')]),timestamp=/^\d+$/.test(reviewed)?Number(reviewed):Date.parse(reviewed);
         const date=new Date(timestamp);
@@ -685,27 +707,36 @@ async function hrDashboardDetails(request, env, cfg, scope) {
 async function reviewScore(request,env,cfg,id) {
   const who=await actor(request,env,cfg,true),sc=scoreConfig(env);requirePrivate(sc);
   const b=await bodyJSON(request);
-  if (Object.keys(b).some(k=>!['decision','note'].includes(k)) || !['approved','rejected'].includes(b.decision) ||
+  if (Object.keys(b).some(k=>!['decision','note','rejection_type'].includes(k)) || !['approved','rejected'].includes(b.decision) ||
       (b.note !== undefined && (typeof b.note !== 'string' || b.note.length > 500))) {
     throw new APIError(400, 'invalid_review', 'ข้อมูลการตรวจสอบไม่ถูกต้อง');
   }
   const note = b.note?.trim() || '';
+  if(b.decision==='rejected'&&!['incomplete','inaccurate'].includes(b.rejection_type))throw new APIError(400,'rejection_type_required','เลือกประเภทการปฏิเสธก่อนยืนยัน');
+  if(b.decision==='approved'&&b.rejection_type!==undefined)throw new APIError(400,'invalid_review','ประเภทการปฏิเสธใช้เฉพาะรายการปฏิเสธ');
   if (b.decision === 'rejected' && !note) throw new APIError(400, 'review_note_required', 'กรุณาระบุเหตุผลที่ไม่อนุมัติ');
   const map=await schema(env);validateSchema(map);
   const result=await baseCall(env,recordURL(env,env.LARK_SCORE_TABLE_ID,'/records/'+encodeURIComponent(id))),r=result.data?.record;
   if (!r?.record_id || !manifestOf(r)) throw new APIError(404,'review_not_found','ไม่พบรายการที่ตรวจสอบได้');
-  const all=await groups(await scoreRows(env,[{field_name:sf('submission'),operator:'is',value:[textValue(r.fields[sf('submission')])]}]));
+  const all=await groups(await scoreRows(env,['target','rater','round'].map(key=>({field_name:sf(key),operator:'is',value:[textValue(r.fields[sf(key)])]}))));
   const a=all.find(a=>a.rows.some(x=>x.record_id===id)),index=a?.rows.findIndex(x=>x.record_id===id);
-  if (!a || index<0 || a.scores[index]>3) throw new APIError(404,'review_not_found','ไม่พบรายการที่ตรวจสอบได้');
+  if (!a || index<0 ) throw new APIError(404,'review_not_found','ไม่พบรายการที่ตรวจสอบได้');
   if (a.round!==sc.round || sc.state==='released') throw new APIError(409,'review_round_closed','รอบนี้เผยแพร่ผลแล้วหรือไม่ได้อยู่ในรอบที่เปิดตรวจสอบ');
-  const expected=REVIEW[b.decision],current=textValue(r.fields[sf('status')]);
-  if (current!==REVIEW.pending) {
+  const expected=b.rejection_type==='incomplete'?REVIEW.returned:REVIEW[b.decision],current=textValue(r.fields[sf('status')]);
+  if (![REVIEW.pending,REVIEW.auto].includes(current)) {
     if (current===expected&&textValue(r.fields[sf('note')])===note) return {ok:true,record_id:id,decision:b.decision};
     throw new APIError(409,'review_conflict','รายการนี้ถูกตรวจสอบแล้ว กรุณาโหลดข้อมูลใหม่');
   }
   const values={status:expected,note,reviewer:who.id,reviewedAt:new Date().toISOString()};
+  const statusField=map.get(sf('status'));
+  if(statusField.type===3&&!statusField.property?.options?.some(option=>option.name===expected)){
+    await baseCall(env,recordURL(env,env.LARK_SCORE_TABLE_ID,'/fields/'+encodeURIComponent(statusField.field_id)),'PUT',{
+      field_name:statusField.field_name,type:statusField.type,
+      property:{...statusField.property,options:[...(statusField.property?.options||[]),{name:expected}]}
+    });
+  }
   const fields=Object.fromEntries(Object.entries(values).map(([k,v])=>[sf(k),fieldValue(map,k,v)]));
-  const u=new URL(recordURL(env,env.LARK_SCORE_TABLE_ID,'/records/'+encodeURIComponent(id)));u.searchParams.set('client_token',await uuid('review|'+id));
+  const u=new URL(recordURL(env,env.LARK_SCORE_TABLE_ID,'/records/'+encodeURIComponent(id)));u.searchParams.set('client_token',await uuid('review|'+id+'|'+expected+'|'+note));
   const saved=await baseCall(env,u,'PUT',{fields});
   const confirmed = record => {
     const fields = record?.fields;
@@ -718,17 +749,61 @@ async function reviewScore(request,env,cfg,id) {
   }
   return {ok:true,record_id:id,decision:b.decision};
 }
+async function resubmitReturned(request,env,cfg,previousId) {
+  const who=await actor(request,env,cfg),sc=scoreConfig(env);requirePrivate(sc);
+  const body=await bodyJSON(request);validateAssessment(body);
+  if(sc.state==='released'||body.round!==sc.round)throw new APIError(409,'round_closed','รอบนี้ปิดการแก้ไขแล้ว');
+  const rk=await raterKey(env,who.id),map=await schema(env);validateSchema(map);
+  const mine=await scoreRows(env,[{field_name:sf('rater'),operator:'is',value:[rk]}]);
+  const current=(await groups(mine)).find(a=>a.target===body.target_id&&a.round===body.round);
+  if(!current)throw new APIError(404,'return_not_found','ไม่พบรายการที่ส่งกลับให้คุณแก้ไข');
+  if(current.id!==previousId){
+    if(current.details?.previous===previousId){
+      const details={...assessmentDetails(body),revision:current.details.revision,previous:previousId};
+      const same={...current,scores:body.scores,reasons:body.reasons.map(r=>r.trim()),context:(body.context||'').trim(),details};
+      if(await hash(canonical(same))===await hash(canonical(current)))return {ok:true,persisted:true,answers:3,assessment_id:current.id,history_entry:historyEntry(current)};
+    }
+    throw new APIError(409,'return_conflict','รายการนี้มีข้อมูลใหม่แล้ว กรุณาเปิดประวัติอีกครั้ง');
+  }
+  const returned=current.rows.map(r=>textValue(r.fields[sf('status')])===REVIEW.returned);
+  if(!returned.some(Boolean))throw new APIError(409,'return_conflict','รายการนี้ยังไม่ได้ถูกส่งกลับให้แก้ไข');
+  const details={...assessmentDetails(body),revision:(current.details?.revision||0)+1,previous:previousId};
+  for(let i=0;i<3;i++){
+    if(!returned[i]&&(body.scores[i]!==current.scores[i]||body.reasons[i].trim()!==current.reasons[i]||details.timelines[i]!==String(current.details?.timelines?.[i]||'')||details.evidence[i]!==String(current.details?.evidence?.[i]||'')))throw new APIError(400,'unchanged_answer_required','แก้ไขได้เฉพาะหัวข้อที่ HR ส่งกลับ');
+    if(returned[i]&&!details.timelines[i])throw new APIError(400,'timeline_required','ระบุวันที่หรือช่วงวันที่ของเหตุการณ์ก่อนส่งข้อมูลเพิ่ม');
+  }
+  const id=previousId.replace(/-r\d+$/,'')+'-r'+details.revision;
+  const a={...current,id,scores:body.scores,reasons:body.reasons.map(r=>r.trim()),details};
+  if((body.context||'').trim()!==current.context)throw new APIError(400,'unchanged_answer_required','โปรเจกต์ของรายการเดิมแก้ไขไม่ได้');
+  const digest=await hash(canonical(a)),m=JSON.stringify({v:1,hash:digest,created:a.created,policy:a.policy,details});
+  const existing=await scoreRows(env,[{field_name:sf('submission'),operator:'is',value:[id]}]);
+  if(existing.some(r=>manifestOf(r)?.hash!==digest))throw new APIError(409,'return_conflict','มีข้อมูลการแก้ไขอีกฉบับแล้ว กรุณาเปิดประวัติอีกครั้ง');
+  for(let i=0;i<3;i++){
+    if(existing.some(r=>textValue(r.fields[sf('dimension')])===DIMENSIONS[i]))continue;
+    const prior=current.rows[i].fields;
+    const vals={submission:id,round:a.round,target:a.target,rater:a.rater,name:a.name,department:a.department,dimension:DIMENSIONS[i],score:a.scores[i],reason:a.reasons[i],context:a.context,manifest:m,created:a.created,
+      status:returned[i]?REVIEW.pending:textValue(prior[sf('status')]),note:returned[i]?'':textValue(prior[sf('note')]),reviewer:returned[i]?'':textValue(prior[sf('reviewer')])};
+    const fields=Object.fromEntries(Object.entries(vals).map(([k,v])=>[sf(k),fieldValue(map,k,v)]));
+    if(!returned[i]&&prior[sf('reviewedAt')])fields[sf('reviewedAt')]=prior[sf('reviewedAt')];
+    const u=new URL(recordURL(env,env.LARK_SCORE_TABLE_ID,'/records'));u.searchParams.set('client_token',await uuid('answer|'+id+'|'+i));
+    await baseCall(env,u,'POST',{fields});
+  }
+  const saved=(await groups(await scoreRows(env,[{field_name:sf('submission'),operator:'is',value:[id]}]))).find(a=>a.id===id);
+  if(!saved)throw new APIError(502,'save_unconfirmed','ยังยืนยันข้อมูลเพิ่มไม่ครบ กรุณาส่งข้อมูลเดิมอีกครั้ง');
+  return {ok:true,persisted:true,answers:3,assessment_id:id,history_entry:historyEntry(saved)};
+}
 export default {
   async fetch(request,env) {
     const url=new URL(request.url),origin=request.headers.get('Origin');
     if (origin&&origin!==(env.ALLOWED_ORIGIN||'https://bd-ctrl.github.io')) return reply(request,env,{ok:false,error:'origin_not_allowed',message:'ไม่อนุญาตให้เรียกจากเว็บไซต์นี้'},403);
     if (request.method==='OPTIONS') return reply(request,env,null,204);
     try {
-      if (['/','/health'].includes(url.pathname)&&request.method==='GET') return reply(request,env,{ok:true,service:'CUBIC CONNECT API',version:'scores-v3',capabilities:['employees','assessments','results','hr-review','feedback-threshold','sent-history-receipt','sent-history-details','role-selection','hr-heatmap','hr-dashboard','approval-note-optional','hr-review-person-counts','hr-dashboard-details','hr-excel-export','hr-review-assessments','hr-review-person-groups',...(env.DRAFTS_DB?['account-drafts']:[])]});
+      if (['/','/health'].includes(url.pathname)&&request.method==='GET') return reply(request,env,{ok:true,service:'CUBIC CONNECT API',version:'scores-v3',capabilities:['employees','assessments','results','hr-review','feedback-threshold','sent-history-receipt','sent-history-details','role-selection','hr-heatmap','hr-dashboard','approval-note-optional','hr-review-person-counts','hr-dashboard-details','hr-excel-export','hr-review-assessments','hr-review-person-groups','hr-review-returns','hr-verified-results',...(env.DRAFTS_DB?['account-drafts']:[])]});
       const methods={'/login':'POST','/employees':'GET','/me/state':'GET','/hr/state':'GET','/hr/heatmap':'GET','/hr/dashboard-details':'GET','/hr/setup':'POST','/assessments':'POST'};
+      const returned=url.pathname.match(/^\/me\/returns\/([\w-]{3,100})$/);
       const review=url.pathname.match(/^\/hr\/reviews\/([\w-]{3,100})$/);
       const draft=url.pathname.match(/^\/me\/drafts\/([\w-]{3,100})$/);
-      const method=review?'POST':draft&&request.method==='POST'?'POST':draft?'GET':methods[url.pathname];
+      const method=review||returned?'POST':draft&&request.method==='POST'?'POST':draft?'GET':methods[url.pathname];
       if (!method) throw new APIError(404,'not_found','ไม่พบ API นี้');
       if (request.method!==method) throw new APIError(405,'method_not_allowed','วิธีเรียก API ไม่ถูกต้อง');
       const heatmap = url.pathname === '/hr/heatmap';
@@ -747,6 +822,7 @@ export default {
       else if (details) body=await hrDashboardDetails(request,env,cfg,round);
       else if (url.pathname==='/hr/setup') body=await setupScores(request,env,cfg);
       else if (url.pathname==='/assessments') body=await submitAssessment(request,env,cfg);
+      else if (returned) body=await resubmitReturned(request,env,cfg,returned[1]);
       else if (draft) body=await assessmentDraft(request,env,cfg,draft[1]);
       else body=await reviewScore(request,env,cfg,review[1]);
       return reply(request,env,body);

@@ -1,5 +1,6 @@
 (function(root){
 const dimensions=['ความเร็ว','ความถูกต้อง','การสื่อสาร'];
+const displayDimension=name=>name==='การสื่อสาร'?'การสื่อสารและมนุษยสัมพันธ์':name;
 const weights=[1,1,1],minimum=3;
 function distinct(rows){return new Set(rows.filter(r=>r.status==='submitted').map(r=>r.rater)).size}
 function unique(rows){const seen=new Set();return rows.filter(r=>{const k=r.round+'|'+r.target+'|'+r.rater;if(r.status!=='submitted'||seen.has(k))return false;seen.add(k);return true})}
@@ -22,6 +23,6 @@ function aggregate(rows){
 }
 function canRelease(rows){return pending(rows).length===0}
 function quarterEligible(results){return results.length===3&&results.every(r=>r.overall!==null&&r.dims.every(d=>d.mean!==null&&d.mean>=4))}
-const api={dimensions,weights,minimum,distinct,unique,validate,eligibleRows,pending,aggregate,canRelease,quarterEligible};
+const api={dimensions,displayDimension,weights,minimum,distinct,unique,validate,eligibleRows,pending,aggregate,canRelease,quarterEligible};
 if(typeof module!=='undefined')module.exports=api;else root.GlowLogic=api;
 })(typeof window!=='undefined'?window:globalThis);

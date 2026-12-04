@@ -372,3 +372,41 @@ dialog{border:1px solid #eee2dc;border-radius:25px;background:#fffaf4;color:var(
  .heatmap-table th,.heatmap-table td {padding-inline:4px}
  .heatmap-empty {font-size:10px}
 }
+
+/* HR clarification and employee return requests. */
+.rejection-types {
+ border: 1px solid #ded5ed;
+ border-radius: 12px;
+ padding: 16px;
+ margin: 16px 0;
+ display: grid;
+ gap: 14px;
+}
+.rejection-types label {
+ display: flex;
+ gap: 10px;
+ align-items: flex-start;
+ font-size: 1rem;
+ line-height: 1.6;
+}
+.rejection-types input {
+ width: 20px;
+ height: 20px;
+ flex-shrink: 0;
+ margin-top: 3px;
+}
+.return-answer {
+ border-top: 1px solid #ded5ed;
+ padding-top: 18px;
+ margin-top: 18px;
+}
+.reason-help {
+ line-height: 1.7;
+ font-size: .9rem;
+}
+.returned-notice { border: 1px solid #d6b9d5; }
+.returned-notice p { line-height: 1.7; }
+.hr-review-entry blockquote {
+ white-space: pre-wrap;
+ overflow-wrap: anywhere;
+}

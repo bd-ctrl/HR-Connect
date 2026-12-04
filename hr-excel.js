@@ -65,7 +65,8 @@
  }
  const date=value=>value?new Date(value).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}):'';
  const dimensions=['ความเร็ว','ความถูกต้อง','การสื่อสาร'];
- const scoreColumns=[...dimensions,'เฉลี่ยรวม','จำนวนผู้ประเมินที่ใช้คำนวณ'];
+ const label=d=>d==='การสื่อสาร'?'การสื่อสารและมนุษยสัมพันธ์':d;
+ const scoreColumns=[...dimensions.map(label),'เฉลี่ยรวม','จำนวนผู้ประเมินที่ใช้คำนวณ'];
  function commentCell(lines){
   const text=lines.join('\n');
   if(text.length<=30000&&lines.length<=220)return text;
@@ -74,7 +75,7 @@
  }
  function report(reports){
   const rounds=[['รอบเดือน','ผู้ส่งการประเมิน','ผู้ถูกประเมิน','แบบประเมิน','คะแนนรอตรวจ','คะแนนอนุมัติ','คะแนนไม่อนุมัติ','คะแนนผ่านอัตโนมัติ']];
-  const people=[['รอบเดือน','รหัสผู้ถูกประเมิน','ผู้ถูกประเมิน','แผนก',...scoreColumns,...dimensions.map(d=>'คอมเมนต์'+d)]];
+  const people=[['รอบเดือน','รหัสผู้ถูกประเมิน','ผู้ถูกประเมิน','แผนก',...scoreColumns,...dimensions.map(d=>'คอมเมนต์'+label(d))]];
   const departments=[['รอบเดือน','แผนก',...scoreColumns]];
   const detail=[['รอบเดือน','รหัสแบบประเมิน','รหัสผู้ถูกประเมิน','ผู้ถูกประเมิน','แผนก','รหัสผู้ประเมินแบบไม่ระบุชื่อ','วันเวลาที่ส่ง (ไทย)','โปรเจกต์','ด้านที่ประเมิน','คะแนน / 5','เหตุผลผู้ประเมิน','สถานะตรวจสอบ','หมายเหตุ HR','วันเวลาที่ตรวจ (ไทย)']];
   for(const {round,counts,people:recipients,departments:teams,submissions} of reports){
@@ -87,7 +88,7 @@
      const line=answer.reason.trim().replace(/\s*\r?\n\s*/g,' ');
      comments.get(a.target).get(answer.dimension)?.push(a.rater+' · '+line);
     }
-    detail.push([round,a.id,a.target,a.name,a.department,a.rater,date(a.created),a.context,answer.dimension,answer.score,answer.reason,answer.status,answer.note,date(answer.reviewedAt)]);
+    detail.push([round,a.id,a.target,a.name,a.department,a.rater,date(a.created),a.context,label(answer.dimension),answer.score,answer.reason,answer.status,answer.note,date(answer.reviewedAt)]);
    }
    const statusCounts=['รอ HR ตรวจสอบ','อนุมัติ','ไม่อนุมัติ','ผ่านอัตโนมัติ'].map(status=>statuses.get(status)||0);
    rounds.push([round,counts.raters,counts.recipients,submissions.length,...statusCounts]);
