@@ -242,7 +242,7 @@ try{
  eq((await api(correctPath,{token:c,body:revised})).status,200);
  eq((await api(correctPath,{token:c,body:{...revised,reasons:['อีกฉบับ','ข้อมูลขาด','']}})).status,409);
  requestRows=(await api('/hr/state',{token:hr})).data.reviews.filter(r=>r.target==='recA');
- eq(requestRows.length,3);eq(requestRows.find(r=>r.dimension==='ความเร็ว').status,'รอ HR ตรวจสอบ');eq(requestRows.find(r=>r.dimension==='ความถูกต้อง').status,'ไม่อนุมัติ');
+ eq(requestRows.length,3);eq(requestRows.find(r=>r.dimension==='ความเร็ว').status,'รอ HR ตรวจสอบ');eq(requestRows.find(r=>r.dimension==='ความเร็ว').resubmitted,true);eq(requestRows.find(r=>r.dimension==='ความเร็ว').previous_request,'ขอช่วงวันที่และผลต่องาน');eq(requestRows.find(r=>r.dimension==='ความเร็ว').previous_reason,'ล่าช้า');eq(requestRows.find(r=>r.dimension==='ความถูกต้อง').resubmitted,false);eq(requestRows.find(r=>r.dimension==='ความถูกต้อง').status,'ไม่อนุมัติ');
  yes(!(await api('/hr/heatmap',{token:hr})).data.rows.some(r=>r.department==='BA'&&r.means.includes(2)));
 
  eq((await api('/hr/reviews/'+speed.record_id,{token:hr,body:{decision:'approved'}})).status,404);

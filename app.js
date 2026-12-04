@@ -103,8 +103,8 @@ function directoryNotice(){
  return `<div class="error" role="alert">${message}</div><button id="${relogin?'directory-relogin':'retry-directory'}" class="secondary" type="button">${relogin?'เข้าสู่ระบบใหม่':'ลองโหลดรายชื่ออีกครั้ง'}</button>`;
 }
 function notificationButton(){
- const count=role==='hr'?Scores.pendingCount():unseenRatingCount()+Scores.returnedCount();
- const label=role==='hr'?`คะแนนรออนุมัติ ${count} รายการ`:'การแจ้งเตือนคะแนน';
+ const count=role==='hr'?Scores.notificationCount():unseenRatingCount()+Scores.returnedCount();
+ const label=role==='hr'?`การแจ้งเตือน HR ${count} รายการ`:'การแจ้งเตือนคะแนน';
  return `<button id="notifications" class="notification-button" type="button" aria-label="${label}" title="${label}">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
   ${count?`<span class="notification-badge" id="notification-badge" aria-hidden="true">${count>99?'99+':count}</span>`:''}
@@ -354,14 +354,8 @@ function bind(){
  $('#directory-relogin')?.addEventListener('click',signOut);
  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));
  $('#notifications')?.addEventListener('click',()=>{
-  if(role!=='hr'){void Scores.openNotifications({showDialog,notificationKey,openHistory:()=>go('results')});return;}
-  if(Scores.ready()&&Scores.pendingCount()>0){go('queue');return;}
-  const status=Scores.status();
-  const message=status==='ready'&&Scores.ready()?'ยังไม่มีรายการอัปเดต'
-   :status==='loading'||status==='idle'?'กำลังโหลดการแจ้งเตือน…':'ยังตรวจสอบการแจ้งเตือนไม่ได้';
-  showDialog(`<h2 id="modal-title">การแจ้งเตือน</h2><p class="muted">${message}</p><div class="notification-actions"><button class="danger" id="close-hr-notifications" type="button">ปิด</button></div>`,dialog=>{
-   dialog.querySelector('#close-hr-notifications').onclick=()=>dialog.close();
-  },'notification-dialog',false);
+  const ui={showDialog,toast,notificationKey,openQueue:()=>go('queue')};
+  if(role==='hr')void Scores.openHrNotifications(ui);else void Scores.openNotifications(ui);
  });
  $('#logout').onclick=()=>showDialog(`<h2 id="modal-title">ยืนยันออกจากระบบ?</h2><p class="muted">ต้องการออกจาก CUBIC CONNECT ใช่ไหม</p>
   <div class="form-actions"><button class="secondary" id="cancel-logout" type="button">${ico('undo')}<span>ยกเลิก</span></button>
@@ -415,7 +409,7 @@ function bind(){
  $('#save-actions')?.addEventListener('click',()=>{db.actions.forEach(a=>{a.status=$(`[data-action-status="${a.id}"]`).value;a.outcome=$(`[data-outcome="${a.id}"]`).value});save();toast('บันทึกการติดตามแล้ว')});
 }
 GlowLogin.onExpired(reason=>signOut(reason));
-Scores.configure({render:()=>{if(form&&stage==='edit')collect();if(GlowLogin.active())render();},data:data=>{if(data.round_state)db.round=data.round_state;}});
+Scores.configure({returnedPopup:()=>Scores.openReturnedPopup({showDialog,toast}),render:()=>{if(form&&stage==='edit')collect();if(GlowLogin.active())render();},data:data=>{if(data.round_state)db.round=data.round_state;}});
 const refreshScoresWhenVisible=()=>{if(!GlowLogin.active()||document.visibilityState!=='visible'||!GlowLogin.checkSession())return;if(page!=='rate'&&!Scores.sending()&&!Scores.refreshing())void Scores.load({quiet:true});if(role==='hr'&&page==='hr')Scores.refreshDashboard();};
 document.addEventListener('visibilitychange',refreshScoresWhenVisible);
 window.addEventListener?.('focus',refreshScoresWhenVisible);

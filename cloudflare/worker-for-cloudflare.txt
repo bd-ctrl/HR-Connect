@@ -609,20 +609,24 @@ async function hrState(request,env,cfg) {
   const state = {ok:true,setup_required:!!(missing.length||invalid.length),missing,invalid_fields:invalid,score_table_id:env.LARK_SCORE_TABLE_ID,storage_private:sc.private,round:sc.round,round_state:sc.state,policy:{version:sc.policy,minimum_raters:sc.minimum},approval_note_optional:true,heatmap_available:true,dashboard_available:true,review_returns:true,hr_verified_only:true,review_departments:await registryDepartments(env,config(env))};
   if (state.setup_required || !sc.private) return {...state,reviews:[]};
   validateSchema(map);
-  const all=await groups(await scoreRows(env,[{field_name:sf('round'),operator:'is',value:[sc.round]}]));
-  const pendingPeople=new Set(),approvedPeople=new Set();
+  const raw=await scoreRows(env,[{field_name:sf('round'),operator:'is',value:[sc.round]}]);
+  const all=await groups(raw);
+  const pendingPeople=new Set(),approvedPeople=new Set(),returnedPeople=new Set();
   const review_assessments=all.map(a=>{
     const {target,name,department,context,created}=a;
+    const previous=a.details?.previous?raw.filter(r=>textValue(r.fields?.[sf('submission')])===a.details.previous):[];
     const answers=a.rows.map((r,i)=>{
       const status=textValue(r.fields?.[sf('status')]);
       if([REVIEW.pending,REVIEW.auto].includes(status))pendingPeople.add(a.target);
       if(status===REVIEW.approved)approvedPeople.add(a.target);
-      return {record_id:r.record_id,dimension:DIMENSIONS[i],score:a.scores[i],reason:a.reasons[i],timeline:a.details?.timelines?.[i]||'',evidence:a.details?.evidence?.[i]||'',status,note:textValue(r.fields?.[sf('note')])};
+      if(status===REVIEW.returned)returnedPeople.add(a.target);
+      const prior=previous.find(row=>textValue(row.fields?.[sf('dimension')])===DIMENSIONS[i]&&textValue(row.fields?.[sf('status')])===REVIEW.returned);
+      return {resubmitted:Boolean(prior),...(prior?{previous_request:textValue(prior.fields?.[sf('note')]),previous_reason:textValue(prior.fields?.[sf('reason')])}:{}),record_id:r.record_id,dimension:DIMENSIONS[i],score:a.scores[i],reason:a.reasons[i],timeline:a.details?.timelines?.[i]||'',evidence:a.details?.evidence?.[i]||'',status,note:textValue(r.fields?.[sf('note')])};
     });
-    return {target,name,department,context,created,answers};
+    return {assessment_id:a.id,revision:a.details?.revision||0,target,name,department,context,created,answers};
   });
   const reviews=review_assessments.flatMap(({answers,...assessment})=>answers.map(a=>({...assessment,...a})));
-  for (const target of pendingPeople) approvedPeople.delete(target);
+  for (const target of [...pendingPeople,...returnedPeople]) approvedPeople.delete(target);
   return {...state,reviews,review_assessments,review_people:{pending:pendingPeople.size,approved:approvedPeople.size}};
 }
 

@@ -426,3 +426,18 @@ dialog{border:1px solid #eee2dc;border-radius:25px;background:#fffaf4;color:var(
 
 .rejection-types small {display:block;font-size:.85rem;color:#9d625c;margin-top:4px;font-weight:400}
 .rejection-types input:focus-visible {outline:2px solid #bd4038;outline-offset:3px}
+
+/* Review follow-up and actionable notifications. */
+.notification-button svg {stroke:#c58a12}
+.notice-bell {width:26px;height:26px;flex-shrink:0;fill:#ffe3a2;stroke:#c58a12;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.notification-title {display:flex;align-items:center;gap:10px}
+.returned-actions {display:flex;justify-content:center;margin:18px 0 8px}
+.returned-actions button {max-width:100%;white-space:normal}
+.return-detail-card {border:1px solid #e7dfeb;border-radius:14px;padding:18px;margin:16px 0}
+.return-detail-card h4 {margin:14px 0 8px}
+.hr-review-tabs {display:flex;gap:8px;overflow-x:auto;max-width:100%;padding:4px 2px 12px;margin:14px 0}
+.hr-review-tabs button {border:1px solid #ded5e9;background:transparent;color:#786b85;flex-shrink:0;text-align:left;white-space:nowrap}
+.hr-review-tabs button span {display:block;font-size:.8rem;font-weight:400;margin-top:3px}
+.hr-review-tabs button[aria-selected=true] {background:#f0e9f7;border-color:#8871ab;color:#593c7e}
+.hr-notification-item {display:flex;align-items:center;gap:12px;justify-content:space-between;width:100%;margin:12px 0;padding:16px;text-align:left;border:1px solid #e3d9ec;background:#fbf8ff}
+.hr-notification-item strong {white-space:nowrap}

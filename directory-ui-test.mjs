@@ -22,6 +22,7 @@ function fixture(mode = 'success', accountDrafts = new Map()) {
     {target:'rec-hr',name:'ผู้ร่วมงานสมมติ HR',department:'HR & Admin',round:'2026-10',created:'2026-10-29T08:00:00Z',context:'งานประสานสมมติ',answers:['ความเร็ว','ความถูกต้อง','การสื่อสาร'].map((dimension,i)=>({dimension,score:[3,4,5][i],reason:i===0?'<img src=x onerror="bad()">':''}))},
     {target:'rec-project',name:'ผู้ร่วมงานสมมติ Project',department:'Project Co',round:'2025-10',created:'2025-10-29T08:00:00Z',context:'',answers:['ความเร็ว','ความถูกต้อง','การสื่อสาร'].map(dimension=>({dimension,score:4,reason:''}))}
   ];
+  if(mode==='returned-request')history=[{assessment_id:'CC-synthetic-return',target:'rec-hr',name:'เพื่อนร่วมงานทดสอบ',department:'HR',round:'2026-10',created:'2026-10-29T08:00:00Z',context:'',answers:['ความเร็ว','ความถูกต้อง','การสื่อสาร'].map((dimension,i)=>({dimension,score:i===0?3:4,reason:i===0?'งานล่าช้า':'',timeline:'',evidence:''})),returns:[{record_id:'rec-return',index:0,dimension:'ความเร็ว',request:'ขอชื่องานและวันกำหนดส่ง <script>bad()</script>'}]}];
   const isHR=mode.startsWith('hr-');
   const reviewAnswers=[
     {record_id:'rec-review',dimension:'ความเร็ว',score:2,reason:'เหตุผลจำลอง',status:'รอ HR ตรวจสอบ'},
@@ -43,12 +44,11 @@ function fixture(mode = 'success', accountDrafts = new Map()) {
     document:{
       querySelector:selector=>selector==='#dashboard-round'&&!q('#app').innerHTML.includes('id="dashboard-round"')?null:q(selector),
       querySelectorAll(selector){
-        const key={'[data-history-round]':'historyRound','[data-dashboard-round]':'dashboardRound'}[selector];
-        if(!key)return [];
+        if(!/^\[data-[a-z-]+\]$/.test(selector))return [];
         const attribute=selector.slice(1,-1);
-        return [...q('#app').innerHTML.matchAll(new RegExp(attribute+'="([^"]+)"','g'))].map(([,round])=>{
-          const button=q('['+attribute+'="'+round+'"]');
-          button.dataset={[key]:round};
+        return [...q('#app').innerHTML.matchAll(new RegExp('<[^>]*\\b'+attribute+'="([^"]*)"[^>]*>','g'))].map(([tag,value])=>{
+          const button=q('['+attribute+'="'+value+'"]');button.dataset={};
+          for(const [,key,val] of tag.matchAll(/data-([a-z-]+)="([^"]*)"/g))button.dataset[key.replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=val;
           return button;
         });
       },
@@ -70,6 +70,16 @@ function fixture(mode = 'success', accountDrafts = new Map()) {
         ok:true,employee:{id:'rec-self',nickname:isHR?'ADMIN':mode==='nickname-escape'?'<img src=x onerror="bad()">':'ผู้ทดสอบ',department:isHR?'HR':'BA',role:isHR?'admin':'employee'},
         ...(mode==='no-session'?{}:{session_token:'test-session-token',expires_in:900})
       });
+      if(url.includes('/hr/reviews/')){
+        const body=JSON.parse(options.body),id=url.split('/').at(-1);
+        const row=reviewAssessments.flatMap(a=>a.answers).find(a=>a.record_id===id);
+        row.status=body.decision==='approved'?'อนุมัติ':body.rejection_type==='incomplete'?'ส่งกลับเพื่อเพิ่มข้อมูล':'ไม่อนุมัติ';row.note=body.note||'';
+        return Response.json({ok:true});
+      }
+      if(url.includes('/me/returns/')){
+        const body=JSON.parse(options.body);history=history.map(h=>({...h,assessment_id:h.assessment_id+'-r1',returns:[],answers:h.answers.map((a,i)=>({...a,score:body.scores[i],reason:body.reasons[i]}))}));
+        return Response.json({ok:true,persisted:true,answers:3,assessment_id:history[0].assessment_id,history_entry:history[0]});
+      }
       if(url.endsWith('/hr/state'))return Response.json({ok:true,round:'2026-10',policy:{version:'test',minimum_raters:3},reviews:reviewAssessments.map(({answers,...person})=>({...person,...answers[0]})),review_assessments:reviewAssessments,storage_private:true,dashboard_available:mode==='hr-dashboard',hr_verified_only:mode==='hr-dashboard',review_returns:true,score_table_id:'tblScores',setup_required:mode==='hr-wrong-type'||!setupPrepared||mode==='hr-setup-stale',missing:setupPrepared&&mode!=='hr-setup-stale'?[]:['CC_รหัสผู้รับ'],invalid_fields:mode==='hr-wrong-type'?['คะแนนดาว']:[]});
       if(new URL(url).pathname==='/hr/heatmap'){
         const round=new URL(url).searchParams.get('round')||'2026-10',current=round==='2026-10';
@@ -139,6 +149,20 @@ function fixture(mode = 'success', accountDrafts = new Map()) {
   vm.runInContext(read('app.js'),context);
   return {
     context,q,calls,storage,
+    captureDialogs(){
+      const dialogs=[];
+      context.captureDialog=(html,setup)=>{
+        const nodes=new Map(),get=selector=>{if(!nodes.has(selector))nodes.set(selector,{value:'',textContent:'',hidden:true,disabled:false,handlers:{},classList:{add(){},remove(){}},addEventListener(name,fn){this.handlers[name]=fn;},focus(){this.focused=true;}});return nodes.get(selector);};
+        const dialog={html,closed:false,close(){this.closed=true;},querySelector(selector){return selector==='input[name="rejection-type"]:checked'?this.querySelectorAll('input[name="rejection-type"]').find(n=>n.checked):get(selector);},querySelectorAll(selector){
+          if(selector==='input[name="rejection-type"]')return ['incomplete','inaccurate'].map(value=>{const n=get('radio-'+value);n.value=value;return n;});
+          if(!/^\[data-[a-z-]+\]$/.test(selector))return [];
+          const attr=selector.slice(1,-1);
+          return [...html.matchAll(new RegExp('<[^>]*\\b'+attr+'="([^"]*)"[^>]*>','g'))].map(([tag,value])=>{const n=get('['+attr+'="'+value+'"]');n.dataset={};for(const [,key,val] of tag.matchAll(/data-([a-z-]+)="([^"]*)"/g))n.dataset[key.replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=val;return n;});
+        }};
+        dialogs.push(dialog);if(setup)setup(dialog);return dialog;
+      };
+      vm.runInContext('showDialog=captureDialog',context);return dialogs;
+    },
     run:code=>vm.runInContext(code,context),
     async login(){
       q('#employee-code').value=mode==='dual-role'?'0000911111111':'1111111111111';
@@ -393,10 +417,10 @@ ok(dashboardHtml.includes('&lt;img src=x&gt;')&&!dashboardHtml.includes('<img sr
 ok(dashboardHtml.includes('data-dashboard-round="2026-10" aria-pressed="true"')&&dashboardHtml.includes('พ.ศ. 2568'));
 await hrDashboard.q('[data-dashboard-round="2025-10"]').onclick();await tick();
 ok(hrDashboard.q('#app').innerHTML.includes('data-dashboard-round="2025-10" aria-pressed="true"'));
-hrDashboard.run("showDialog=html=>{globalThis.notificationHtml=html};$('#notifications').handlers.click()");
+hrDashboard.run("showDialog=html=>{globalThis.notificationHtml=html};$('#notifications').handlers.click()");await tick();
 ok(hrDashboard.run("page==='hr'&&notificationHtml.includes('ยังไม่มีรายการอัปเดต')"));
 const hrPending=fixture('hr-pending');await hrPending.login();await tick();
-hrPending.run("$('#notifications').handlers.click()");
+hrPending.run("showDialog=html=>{globalThis.notificationHtml=html};$('#notifications').handlers.click()");await tick();
 ok(hrPending.run("page==='queue'"));
 const queueHtml=hrPending.q('#app').innerHTML;
 ok(!queueHtml.includes('<span>หน้าหลัก</span>'));
@@ -454,6 +478,50 @@ ok(hrPending.q('#app').innerHTML.includes('ผู้รับตัวอย่�
 hrPending.q('#hr-review-department').value='HR';hrPending.q('#hr-review-department').onchange();
 ok(hrPending.q('#app').innerHTML.includes('ผู้รับอีกคน')&&!hrPending.q('#app').innerHTML.includes('ผู้รับตัวอย่าง'));
 hrPending.q('#hr-review-department').value='Finance';hrPending.q('#hr-review-department').onchange();
-ok(hrPending.q('#app').innerHTML.includes('ไม่มีคะแนนที่ต้องตรวจสอบ'));
+ok(hrPending.q('#app').innerHTML.includes('ไม่มีรายการในสถานะนี้'));
+
+// Follow-up requests must have distinct actions and working detail navigation.
+const followup=fixture('hr-pending'),hrDialogs=followup.captureDialogs();await followup.login();await tick();
+followup.q('[data-live-review="rec-review"]').onclick();
+let dialog=hrDialogs.at(-1),types=dialog.querySelectorAll('input[name="rejection-type"]');
+types[0].checked=true;types[0].onchange();
+ok(dialog.querySelector('#save-live-review').textContent==='ยืนยันส่งข้อมูลกลับไปหาผู้ประเมิน');
+ok(dialog.querySelector('#modal-title').textContent.startsWith('ส่งกลับให้เพิ่มข้อมูล'));
+await dialog.querySelector('#save-live-review').onclick();
+ok(dialog.querySelector('#live-review-error').textContent.includes('ข้อมูลที่ต้องการ'));
+dialog.querySelector('#live-review-note').value='ขอวันกำหนดส่งและวันที่ส่งจริง';
+await dialog.querySelector('#save-live-review').onclick();
+ok(JSON.parse(followup.calls.find(c=>c.url.includes('/hr/reviews/')).options.body).rejection_type==='incomplete');
+followup.q('[data-review-tab="returned"]').onclick();
+ok(followup.q('#app').innerHTML.includes('กำลังรอข้อมูลเพิ่มเติม')&&followup.q('#app').innerHTML.includes('ขอวันกำหนดส่งและวันที่ส่งจริง'));
+ok((followup.q('#app').innerHTML.match(/class="hr-review-entry"/g)||[]).length===1);
+followup.q('#notifications').handlers.click();await tick();dialog=hrDialogs.at(-1);
+ok(dialog.html.includes('data-open-review-tab="returned"')&&dialog.html.includes('notice-bell'));
+dialog.querySelectorAll('[data-open-review-tab]').find(b=>b.dataset.openReviewTab==='returned').onclick();
+ok(dialog.closed&&followup.q('#app').innerHTML.includes('id="review-tab-returned" data-review-tab="returned" aria-selected="true"'));
+followup.run("window.CubicScores.data().review_assessments[0].answers[0].status='รอ HR ตรวจสอบ';window.CubicScores.data().review_assessments[0].answers[0].resubmitted=true;window.CubicScores.data().review_assessments[0].answers[0].previous_request='ขอวันกำหนดส่ง';render()");
+followup.q('[data-review-tab="resubmitted"]').onclick();
+ok(followup.q('#app').innerHTML.includes('ผู้ประเมินส่งข้อมูลเพิ่มแล้ว')&&followup.q('#app').innerHTML.includes('ข้อมูลที่ HR ขอเพิ่ม: ขอวันกำหนดส่ง'));
+const inaccurate=fixture('hr-pending'),rejectedDialogs=inaccurate.captureDialogs();await inaccurate.login();await tick();inaccurate.q('[data-live-review="rec-review"]').onclick();
+dialog=rejectedDialogs.at(-1);types=dialog.querySelectorAll('input[name="rejection-type"]');types[1].checked=true;types[1].onchange();
+ok(dialog.querySelector('#save-live-review').textContent==='ยืนยันไม่อนุมัติ');
+ok(dialog.querySelector('#review-return-help').textContent.includes('เก็บเหตุผลนี้ไว้ให้ HR'));
+dialog.querySelector('#live-review-note').value='ตรวจแล้วเป็นระบบภายนอกขัดข้อง';await dialog.querySelector('#save-live-review').onclick();
+ok(JSON.parse(inaccurate.calls.find(c=>c.url.includes('/hr/reviews/')).options.body).rejection_type==='inaccurate');
+inaccurate.q('[data-review-tab="reviewed"]').onclick();ok(inaccurate.q('#app').innerHTML.includes('ตรวจแล้วเป็นระบบภายนอกขัดข้อง'));
+const employeeReturn=fixture('returned-request'),employeeDialogs=employeeReturn.captureDialogs();await employeeReturn.login();await tick();
+ok(employeeDialogs.length===1&&employeeDialogs[0].html.includes('HR ขอข้อมูลเพิ่มเติม'));
+ok(employeeDialogs[0].html.includes('return-popup-details')&&employeeDialogs[0].html.includes('ดูรายละเอียดเพิ่มเติม'));
+await employeeReturn.run('window.CubicScores.load({quiet:true})');ok(employeeDialogs.length===1);
+employeeDialogs[0].querySelector('#return-popup-details').onclick();dialog=employeeDialogs.at(-1);
+ok(dialog.html.includes('เพื่อนร่วมงานทดสอบ')&&dialog.html.includes('3 ดาว'));
+ok(dialog.html.includes('&lt;script&gt;')&&!dialog.html.includes('<script>'));
+dialog.querySelector('#return-details-close').onclick();
+employeeReturn.q('[data-open-return-details="true"]').onclick();ok(employeeDialogs.length===3);
+dialog=employeeDialogs.at(-1);dialog.querySelectorAll('[data-return-detail-id]')[0].onclick();dialog=employeeDialogs.at(-1);
+ok(dialog.html.includes('สาเหตุและรายละเอียดที่ HR ขอเพิ่มเติม')&&!dialog.html.includes('return-timeline-'));
+dialog.querySelector('#return-score-0').value='3';dialog.querySelector('#return-reason-0').value='งาน A กำหนดส่ง 1 ต.ค. ส่งจริง 2 ต.ค. ทำให้ตรวจงานช้า 1 วัน';
+await dialog.querySelector('#return-send').onclick();
+ok(employeeReturn.calls.some(c=>c.url.includes('/me/returns/'))&&employeeReturn.run('window.CubicScores.returnedCount()')===0);
 console.log(`Directory and scores UI: ${checks} checks passed with synthetic responses; no live employee data used.`);
 
