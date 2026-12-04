@@ -132,6 +132,7 @@ function fixture(mode = 'success', accountDrafts = new Map()) {
   vm.createContext(context);
   vm.runInContext(read('login.js'),context);
   context.GlowLogin=context.window.GlowLogin;
+  vm.runInContext(read('evidence.js'),context);
   vm.runInContext(read('live-scores.js'),context);
   vm.runInContext(read('logic.js'),context);
   context.GlowLogic=context.window.GlowLogic;
@@ -438,5 +439,21 @@ otherDevice.run("go('rate')");
 await otherDevice.run("start('rec-project')");
 ok(otherDevice.run('form.context')==='โปรเจกต์ข้ามอุปกรณ์'&&otherDevice.run('form.scores.join(",")')==='4,,3');
 ok(firstDevice.calls.filter(call=>call.url.includes('/me/drafts/')).length===2);
+
+const conditional=fixture();await conditional.login();await tick();conditional.run("go('rate')");await tick();conditional.run("start('rec-hr');form.scores=[4,5,4];render()");
+ok(!conditional.q('#app').innerHTML.includes('id="reason-'));
+conditional.run("form.scores=[3,2,1];render()");
+ok((conditional.q('#app').innerHTML.match(/กรณีให้ 1–3 ดาว กรุณาระบุสาเหตุ/g)||[]).length===3);
+ok(!conditional.q('#app').innerHTML.includes('id="timeline-')&&!conditional.q('#app').innerHTML.includes('ไม่บังคับสำหรับ 4'));
+conditional.run("form.reasons=['ช้า','ข้อมูลขาด','สื่อสารไม่ชัด'];form.timelines=['','',''];collect=()=>{};");
+ok(conditional.run('validateForm().length')===0);
+hrPending.run("window.CubicScores.data().review_departments=['BA','HR','Finance'];window.CubicScores.data().review_assessments[2].department='HR';render()");
+ok(hrPending.q('#app').innerHTML.includes('Finance · รออนุมัติ 0 คน'));
+hrPending.q('#hr-review-department').value='BA';hrPending.q('#hr-review-department').onchange();
+ok(hrPending.q('#app').innerHTML.includes('ผู้รับตัวอย่าง')&&!hrPending.q('#app').innerHTML.includes('ผู้รับอีกคน'));
+hrPending.q('#hr-review-department').value='HR';hrPending.q('#hr-review-department').onchange();
+ok(hrPending.q('#app').innerHTML.includes('ผู้รับอีกคน')&&!hrPending.q('#app').innerHTML.includes('ผู้รับตัวอย่าง'));
+hrPending.q('#hr-review-department').value='Finance';hrPending.q('#hr-review-department').onchange();
+ok(hrPending.q('#app').innerHTML.includes('ไม่มีคะแนนที่ต้องตรวจสอบ'));
 console.log(`Directory and scores UI: ${checks} checks passed with synthetic responses; no live employee data used.`);
 

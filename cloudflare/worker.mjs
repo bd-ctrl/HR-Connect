@@ -469,6 +469,7 @@ async function assessmentDraft(request, env, cfg, target) {
     throw new APIError(400, 'invalid_draft', 'ข้อมูลแบบร่างไม่ถูกต้อง');
   }
   await eligibleTarget(env, cfg, who, target);
+  await verifyEvidence(env,details,owner,target,sc.round);
   const payload = JSON.stringify({ scores, reasons, context, ...details });
   const updatedAt = new Date().toISOString();
   const row = revision === 0
@@ -493,7 +494,7 @@ async function submitAssessment(request,env,cfg) {
   const existing=await scoreRows(env,conditions),first=existing.find(manifestOf);
   const snap=first?.fields;
   const details=first&&!manifestOf(first).details?undefined:{...assessmentDetails(body),revision:0};
-  if(!first&&body.scores.some((score,i)=>score<=3&&!details.timelines[i]))throw new APIError(400,'timeline_required','คะแนน 1–3 ดาวต้องระบุวันที่หรือช่วงวันที่ของเหตุการณ์');
+  await verifyEvidence(env,details,rk,target.id,sc.round,first?manifestOf(first)?.details:undefined);
   const a={id,round:sc.round,target:target.id,rater:rk,name:snap?textValue(snap[sf('name')]):target.nickname,department:snap?textValue(snap[sf('department')]):target.department,context:(body.context||'').trim(),scores:body.scores,reasons:body.reasons.map(r=>r.trim()),created:first?manifestOf(first).created:new Date().toISOString(),policy:sc.policy,...(details?{details}:{})};
   const digest=await hash(canonical(a));
   if (existing.some(r=>manifestOf(r)?.hash!==digest)) throw new APIError(409,'already_assessed','มีผลประเมินของคุณสำหรับคนนี้ในรอบนี้แล้ว คะแนนเดิมจะไม่ถูกเขียนทับ');
@@ -587,11 +588,25 @@ async function employeeState(request,env,cfg) {
   const mine=await scoreRows(env,[{field_name:sf('rater'),operator:'is',value:[ownKey]}]);
   const received=await groups(rows),sent=await groups(mine);
   const {feedback,notifications}=receivedFeedback(received,sc.minimum);
-  return {ok:true,round:sc.round,round_state:sc.state,draft_sync:Boolean(env.DRAFTS_DB),policy:{version:sc.policy,minimum_raters:sc.minimum},summary:summary(received,sc.round,sc.minimum),previous:summary(received,previousRound(sc.round),sc.minimum),feedback,history:sent.map(historyEntry),notifications};
+  return {ok:true,round:sc.round,round_state:sc.state,draft_sync:Boolean(env.DRAFTS_DB),evidence_upload:Boolean(env.EVIDENCE_BUCKET),combined_reason:true,policy:{version:sc.policy,minimum_raters:sc.minimum},summary:summary(received,sc.round,sc.minimum),previous:summary(received,previousRound(sc.round),sc.minimum),feedback,history:sent.map(historyEntry),notifications};
+}
+async function registryDepartments(env,cfg){
+  const names=[],seen=new Set();let page='';
+  do{
+    const u=new URL(recordURL(env,env.LARK_TABLE_ID,'/fields'));u.searchParams.set('page_size','100');if(page)u.searchParams.set('page_token',page);
+    const data=(await baseCall(env,u)).data;
+    const field=data?.items?.find(f=>f.field_name===cfg.department);
+    if(field?.property?.options)return [...new Set(field.property.options.map(o=>o.name).filter(n=>typeof n==='string'&&n.trim()))];
+    if(!data?.has_more)break;
+    page=data.page_token;if(!page||seen.has(page))throw new APIError(502,'invalid_department_fields','อ่านตัวเลือกแผนกจาก Base ไม่สำเร็จ');seen.add(page);
+  }while(page);
+  const records=await searchRecords(env,[cfg.department,cfg.status],[{field_name:cfg.status,operator:'is',value:[cfg.active]}]);
+  for(const row of records){const name=textValue(row.fields?.[cfg.department]);if(name)names.push(name);}
+  return [...new Set(names)].sort((a,b)=>a.localeCompare(b,'th'));
 }
 async function hrState(request,env,cfg) {
   await actor(request,env,cfg,true);const sc=scoreConfig(env),map=await schema(env),missing=missingFields(map),invalid=invalidFields(map);
-  const state = {ok:true,setup_required:!!(missing.length||invalid.length),missing,invalid_fields:invalid,score_table_id:env.LARK_SCORE_TABLE_ID,storage_private:sc.private,round:sc.round,round_state:sc.state,policy:{version:sc.policy,minimum_raters:sc.minimum},approval_note_optional:true,heatmap_available:true,dashboard_available:true,review_returns:true,hr_verified_only:true};
+  const state = {ok:true,setup_required:!!(missing.length||invalid.length),missing,invalid_fields:invalid,score_table_id:env.LARK_SCORE_TABLE_ID,storage_private:sc.private,round:sc.round,round_state:sc.state,policy:{version:sc.policy,minimum_raters:sc.minimum},approval_note_optional:true,heatmap_available:true,dashboard_available:true,review_returns:true,hr_verified_only:true,review_departments:await registryDepartments(env,config(env))};
   if (state.setup_required || !sc.private) return {...state,reviews:[]};
   validateSchema(map);
   const all=await groups(await scoreRows(env,[{field_name:sf('round'),operator:'is',value:[sc.round]}]));
@@ -770,8 +785,9 @@ async function resubmitReturned(request,env,cfg,previousId) {
   const details={...assessmentDetails(body),revision:(current.details?.revision||0)+1,previous:previousId};
   for(let i=0;i<3;i++){
     if(!returned[i]&&(body.scores[i]!==current.scores[i]||body.reasons[i].trim()!==current.reasons[i]||details.timelines[i]!==String(current.details?.timelines?.[i]||'')||details.evidence[i]!==String(current.details?.evidence?.[i]||'')))throw new APIError(400,'unchanged_answer_required','แก้ไขได้เฉพาะหัวข้อที่ HR ส่งกลับ');
-    if(returned[i]&&!details.timelines[i])throw new APIError(400,'timeline_required','ระบุวันที่หรือช่วงวันที่ของเหตุการณ์ก่อนส่งข้อมูลเพิ่ม');
+    if(returned[i]&&!body.reasons[i].trim())throw new APIError(400,'reason_required','กรุณาระบุสาเหตุและรายละเอียดที่ HR ขอเพิ่มเติม');
   }
+  await verifyEvidence(env,details,rk,current.target,current.round,current.details);
   const id=previousId.replace(/-r\d+$/,'')+'-r'+details.revision;
   const a={...current,id,scores:body.scores,reasons:body.reasons.map(r=>r.trim()),details};
   if((body.context||'').trim()!==current.context)throw new APIError(400,'unchanged_answer_required','โปรเจกต์ของรายการเดิมแก้ไขไม่ได้');
@@ -792,18 +808,79 @@ async function resubmitReturned(request,env,cfg,previousId) {
   if(!saved)throw new APIError(502,'save_unconfirmed','ยังยืนยันข้อมูลเพิ่มไม่ครบ กรุณาส่งข้อมูลเดิมอีกครั้ง');
   return {ok:true,persisted:true,answers:3,assessment_id:id,history_entry:historyEntry(saved)};
 }
+// Private evidence storage. Only the author and an authenticated HR account can read a file.
+const EVIDENCE_MAX_BYTES=10*1024*1024;
+const evidenceOrigin=env=>env.PUBLIC_API_ORIGIN||'https://cubic-connect-api.ba-bd5.workers.dev';
+function evidenceId(value,env){try{const u=new URL(value);return u.origin===evidenceOrigin(env)&&!u.search&&!u.hash?u.pathname.match(/^\/evidence\/([a-f0-9-]{36})$/)?.[1]:null;}catch{return null;}}
+function evidenceBucket(env){if(!env.EVIDENCE_BUCKET)throw new APIError(503,'evidence_unavailable','ยังไม่พร้อมรับไฟล์แนบ กรุณาลองใหม่ภายหลัง');return env.EVIDENCE_BUCKET;}
+async function limitedBytes(request,limit){
+  if(Number(request.headers.get('Content-Length')||0)>limit)throw new APIError(413,'file_too_large','ไฟล์ต้องไม่เกิน 10 MB');
+  const reader=request.body?.getReader();if(!reader)throw new APIError(400,'file_required','กรุณาเลือกไฟล์');
+  const chunks=[];let size=0;
+  try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new APIError(413,'file_too_large','ไฟล์ต้องไม่เกิน 10 MB');}chunks.push(value);}}finally{reader.releaseLock();}
+  const bytes=new Uint8Array(size);let offset=0;for(const part of chunks){bytes.set(part,offset);offset+=part.byteLength;}return bytes;
+}
+function evidenceType(bytes,type){
+  const starts=(signature,offset=0)=>signature.every((n,i)=>bytes[offset+i]===n);
+  const text=(s,offset=0)=>starts([...s].map(c=>c.charCodeAt(0)),offset);
+  return type==='image/png'&&starts([137,80,78,71,13,10,26,10])||type==='image/jpeg'&&starts([255,216,255])||type==='image/gif'&&(text('GIF87a')||text('GIF89a'))||type==='image/webp'&&text('RIFF')&&text('WEBP',8)||type==='application/pdf'&&text('%PDF-')||['video/mp4','video/quicktime'].includes(type)&&text('ftyp',4)||['image/heic','image/heif'].includes(type)&&text('ftyp',4)&&['heic','heix','hevc','hevx','mif1','msf1'].some(brand=>text(brand,8))||type==='video/webm'&&starts([26,69,223,163]);
+}
+async function uploadEvidence(request,env,cfg){
+  const who=await actor(request,env,cfg),sc=scoreConfig(env);requirePrivate(sc);
+  const bucket=evidenceBucket(env);
+  if(sc.state==='released')throw new APIError(409,'round_closed','รอบนี้ปิดการแก้ไขแล้ว');
+  const type=request.headers.get('Content-Type')||'';
+  if(!type.startsWith('multipart/form-data;'))throw new APIError(415,'invalid_content_type','กรุณาแนบไฟล์');
+  const bytes=await limitedBytes(request,EVIDENCE_MAX_BYTES+65536);
+  let form;try{form=await new Response(bytes,{headers:{'Content-Type':type}}).formData();}catch{throw new APIError(400,'invalid_file','อ่านไฟล์แนบไม่สำเร็จ');}
+  if([...form.keys()].length!==4||['file','target_id','round','dimension'].some(k=>!form.has(k)))throw new APIError(400,'invalid_file','ข้อมูลไฟล์แนบไม่ถูกต้อง');
+  const file=form.get('file'),target=form.get('target_id'),round=form.get('round'),dimension=form.get('dimension');
+  if(typeof target!=='string'||!/^[\w-]{3,100}$/.test(target)||round!==sc.round||!['0','1','2'].includes(dimension))throw new APIError(400,'invalid_file','ข้อมูลผู้รับหรือรอบประเมินไม่ถูกต้อง');
+  await eligibleTarget(env,cfg,who,target);
+  if(!file||typeof file==='string'||!file.size)throw new APIError(400,'file_required','กรุณาเลือกไฟล์');
+  if(file.size>EVIDENCE_MAX_BYTES)throw new APIError(413,'file_too_large','ไฟล์ต้องไม่เกิน 10 MB');
+  const data=new Uint8Array(await file.arrayBuffer());
+  if(!evidenceType(data,file.type))throw new APIError(415,'unsupported_file','รองรับรูป JPG PNG GIF WEBP HEIC HEIF คลิป MP4 MOV WEBM และ PDF เท่านั้น');
+  const id=crypto.randomUUID(),name=file.name.replace(/[\r\n\x00-\x1f]/g,'').slice(0,180)||'หลักฐาน';
+  await bucket.put('evidence/'+id,data,{httpMetadata:{contentType:file.type},customMetadata:{owner:await raterKey(env,who.id),target,round,dimension,name,created:new Date().toISOString()}});
+  return {ok:true,id,name,size:file.size,url:evidenceOrigin(env)+'/evidence/'+id};
+}
+async function readEvidence(request,env,cfg,id){
+  const session=await readSession(request,env);
+  const who=await actor(request,env,cfg,session?.role==='admin');requirePrivate(scoreConfig(env));
+  const object=await evidenceBucket(env).get('evidence/'+id);
+  if(!object||session.role!=='admin'&&object.customMetadata?.owner!==await raterKey(env,who.id))throw new APIError(404,'evidence_not_found','ไม่พบไฟล์แนบที่คุณเปิดได้');
+  if(session.role==='admin'){
+    const m=object.customMetadata;
+    const submitted=await groups(await scoreRows(env,[{field_name:sf('round'),operator:'is',value:[m.round]},{field_name:sf('target'),operator:'is',value:[m.target]}]));
+    if(!submitted.some(a=>a.details?.evidence?.some(value=>value.split(/\s+/).some(link=>evidenceId(link,env)===id))))throw new APIError(404,'evidence_not_found','ไม่พบไฟล์แนบในรายการที่ส่งแล้ว');
+  }
+  const headers=new Headers(reply(request,env,{}).headers);headers.set('Content-Type',object.httpMetadata.contentType);headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(object.customMetadata.name));headers.set('Content-Security-Policy',"default-src 'none'; sandbox");
+  return new Response(object.body,{headers});
+}
+async function verifyEvidence(env,details,owner,target,round,prior){
+  for(let i=0;i<3;i++)for(const link of details?.evidence?.[i]?.split(/\s+/).filter(Boolean)||[]){
+    // Preserve immutable historical external references, but new evidence must be an owned upload.
+    if(prior?.evidence?.[i]?.split(/\s+/).includes(link))continue;
+    const id=evidenceId(link,env);if(!id)throw new APIError(400,'upload_required','กรุณาแนบไฟล์จากอุปกรณ์');
+    const object=await evidenceBucket(env).head('evidence/'+id),m=object?.customMetadata;
+    if(!m||m.owner!==owner||m.target!==target||m.round!==round||m.dimension!==String(i))throw new APIError(403,'invalid_evidence_owner','ไฟล์แนบไม่ตรงกับแบบประเมินนี้');
+  }
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url),origin=request.headers.get('Origin');
     if (origin&&origin!==(env.ALLOWED_ORIGIN||'https://bd-ctrl.github.io')) return reply(request,env,{ok:false,error:'origin_not_allowed',message:'ไม่อนุญาตให้เรียกจากเว็บไซต์นี้'},403);
     if (request.method==='OPTIONS') return reply(request,env,null,204);
     try {
-      if (['/','/health'].includes(url.pathname)&&request.method==='GET') return reply(request,env,{ok:true,service:'CUBIC CONNECT API',version:'scores-v3',capabilities:['employees','assessments','results','hr-review','feedback-threshold','sent-history-receipt','sent-history-details','role-selection','hr-heatmap','hr-dashboard','approval-note-optional','hr-review-person-counts','hr-dashboard-details','hr-excel-export','hr-review-assessments','hr-review-person-groups','hr-review-returns','hr-verified-results',...(env.DRAFTS_DB?['account-drafts']:[])]});
+      if (['/','/health'].includes(url.pathname)&&request.method==='GET') return reply(request,env,{ok:true,service:'CUBIC CONNECT API',version:'scores-v3',capabilities:['employees','assessments','results','hr-review','feedback-threshold','sent-history-receipt','sent-history-details','role-selection','hr-heatmap','hr-dashboard','approval-note-optional','hr-review-person-counts','hr-dashboard-details','hr-excel-export','hr-review-assessments','hr-review-person-groups','hr-review-returns','hr-verified-results','combined-reason',...(env.EVIDENCE_BUCKET?['private-evidence-upload']:[]),...(env.DRAFTS_DB?['account-drafts']:[])]});
       const methods={'/login':'POST','/employees':'GET','/me/state':'GET','/hr/state':'GET','/hr/heatmap':'GET','/hr/dashboard-details':'GET','/hr/setup':'POST','/assessments':'POST'};
+      const evidence=url.pathname.match(/^\/evidence\/([a-f0-9-]{36})$/);
       const returned=url.pathname.match(/^\/me\/returns\/([\w-]{3,100})$/);
       const review=url.pathname.match(/^\/hr\/reviews\/([\w-]{3,100})$/);
       const draft=url.pathname.match(/^\/me\/drafts\/([\w-]{3,100})$/);
-      const method=review||returned?'POST':draft&&request.method==='POST'?'POST':draft?'GET':methods[url.pathname];
+      const method=url.pathname==='/evidence/upload'?'POST':evidence?'GET':review||returned?'POST':draft&&request.method==='POST'?'POST':draft?'GET':methods[url.pathname];
       if (!method) throw new APIError(404,'not_found','ไม่พบ API นี้');
       if (request.method!==method) throw new APIError(405,'method_not_allowed','วิธีเรียก API ไม่ถูกต้อง');
       const heatmap = url.pathname === '/hr/heatmap';
@@ -815,6 +892,8 @@ export default {
       }
       const cfg=config(env);let body;
       if (url.pathname==='/login') body=await login(request,env,cfg);
+      else if (url.pathname==='/evidence/upload') body=await uploadEvidence(request,env,cfg);
+      else if (evidence) return await readEvidence(request,env,cfg,evidence[1]);
       else if (url.pathname==='/employees') body=await employeeList(request,env,cfg);
       else if (url.pathname==='/me/state') body=await employeeState(request,env,cfg);
       else if (url.pathname==='/hr/state') body=await hrState(request,env,cfg);

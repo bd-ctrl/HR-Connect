@@ -410,3 +410,19 @@ dialog{border:1px solid #eee2dc;border-radius:25px;background:#fffaf4;color:var(
  white-space: pre-wrap;
  overflow-wrap: anywhere;
 }
+
+/* Evidence upload and rejection choices. */
+.evidence-list {list-style:none;padding:0;display:grid;gap:8px;overflow-wrap:anywhere}
+.evidence-list li {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.evidence-field input[type=file] {max-width:100%;width:100%;padding:12px;background:transparent;border:1px dashed #b6a5c9;border-radius:12px}
+.evidence-field input::file-selector-button {background:#f0e9f7;color:#614981;border:0;border-radius:8px;padding:10px;margin-right:10px;font:inherit;cursor:pointer}
+.hr-department-filter {margin-bottom:18px}
+.rejection-types {border:0;padding:0;gap:12px}
+.rejection-types legend {margin-bottom:12px;font-weight:600}
+.rejection-types label {border:1px solid #e6b9b5;border-radius:12px;padding:16px;background:#fffafa;color:#8f3630;cursor:pointer;transition:background .15s,border-color .15s}
+.rejection-types label:has(input:checked) {border-color:#bd4038;background:#fff0ee;box-shadow:0 0 0 1px #bd4038}
+.rejection-types label:has(input:focus-visible) {outline:2px solid #bd4038;outline-offset:3px}
+.rejection-types input {accent-color:#bd4038}
+
+.rejection-types small {display:block;font-size:.85rem;color:#9d625c;margin-top:4px;font-weight:400}
+.rejection-types input:focus-visible {outline:2px solid #bd4038;outline-offset:3px}

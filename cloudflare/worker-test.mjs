@@ -229,9 +229,9 @@ try{
  eq(returned.returns.length,1);eq(returned.returns[0].index,0);yes(!JSON.stringify(returned).includes('เก็บภายใน HR'));
  yes(!(await api('/me/state',{token:b})).data.history.some(h=>h.assessment_id===returned.assessment_id));
  const correctPath='/me/returns/'+returned.assessment_id;
- const revised={...correction,reasons:['งานสต็อกส่งช้า 2 ครั้ง ทำให้ทีมตรวจไม่ทัน','ข้อมูลขาด',''],timelines:payload.timelines,evidence:['https://example.com/mock-evidence','','']};
+ const revised={...correction,reasons:['งานสต็อกส่งช้า 2 ครั้ง ทำให้ทีมตรวจไม่ทัน','ข้อมูลขาด',''],timelines:payload.timelines,evidence:['','','']};
  eq((await api(correctPath,{token:b,body:revised})).status,404);
- eq((await api(correctPath,{token:c,body:{...revised,timelines:['','','']}})).status,400);
+ eq((await api(correctPath,{token:c,body:{...revised,reasons:['','ข้อมูลขาด','']}})).status,400);
  eq((await api(correctPath,{token:c,body:{...revised,evidence:['javascript:alert(1)','','']}})).status,400);
  eq((await api(correctPath,{token:c,body:{...revised,scores:[2,5,4]}})).status,400);
  failDimension='ความถูกต้อง';eq((await api(correctPath,{token:c,body:revised})).status,502);
@@ -252,7 +252,7 @@ try{
  const again={...revised,reasons:['งานสต็อกส่งหลังเวลา 2 ครั้ง วันที่ 10 และ 12 พ.ย.','ข้อมูลขาด','']};
  const secondSave=await api('/me/returns/'+secondReturn.assessment_id,{token:c,body:again});eq(secondSave.status,200);yes(secondSave.data.assessment_id.endsWith('-r2'));
  eq((await api('/me/state',{token:c})).data.history.filter(h=>h.target==='recA').length,1);
- eq((await api('/assessments',{token:b,body:{...payload,target_id:'recC',scores:[2,4,4],reasons:['เหตุการณ์','',''],timelines:undefined}})).status,400);
+ eq((await api('/assessments',{token:b,body:{...payload,target_id:'recC',scores:[2,4,4],reasons:['เหตุการณ์','',''],timelines:undefined}})).status,200);
  const dup=structuredClone(records[0]);dup.record_id='recDuplicate';records.push(dup);eq((await api('/me/state',{token:b})).data.summary.received,3);eq((await api('/me/state',{token:b})).data.feedback.length,3);
  employees[0].fields.สถานะการเป็นพนักงาน='พ้นสภาพ';eq((await api('/me/state',{token:a})).status,403);employees[0].fields.สถานะการเป็นพนักงาน='พนักงาน';
  eq((await api('/me/state',{token:a.slice(0,a.indexOf('.')+1)+(a[a.indexOf('.')+1]==='A'?'B':'A')+a.slice(a.indexOf('.')+2)})).status,401);
