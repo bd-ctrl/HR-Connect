@@ -56,6 +56,13 @@
   }
   return '';
  }
+ function compatibleAssessment(body,returnedIndices){
+  if(state.data?.combined_reason===true)return body;
+  // Legacy Workers require a nonempty timeline, even when the employee has no date.
+  // Record that absence explicitly; never infer or invent an incident date.
+  const timelines=[0,1,2].map(i=>body.timelines?.[i]||((returnedIndices?returnedIndices.has(i):body.scores[i]<=3)?'ไม่ได้ระบุวันที่แยก (รายละเอียดอยู่ในเหตุผล)':''));
+  return {...body,timelines};
+ }
  async function submit(body,recipient){
   if(sending)throw Error('กำลังส่งการประเมิน กรุณารอสักครู่');
   const g=generation;sending=true;
@@ -63,7 +70,7 @@
    if(!ready())await load();
    if(g!==generation||!active())throw Object.assign(Error('บัญชีที่ใช้งานเปลี่ยนแล้ว'),{code:'session_changed'});
    if(!ready())throw Object.assign(Error('ยังส่งไม่สำเร็จ กรุณาลองอีกครั้ง'),{code:state.code||'score_unavailable'});
-   const receipt=await root.GlowLogin.request('/assessments',{method:'POST',body});
+   const receipt=await root.GlowLogin.request('/assessments',{method:'POST',body:compatibleAssessment(body)});
    if(g!==generation||!active())throw Object.assign(Error('บัญชีที่ใช้งานเปลี่ยนแล้ว'),{code:'session_changed'});
    if(receipt.persisted!==true||receipt.answers!==3||typeof receipt.assessment_id!=='string')throw Error('ยังยืนยันการบันทึกครบ 3 ด้านไม่ได้ กรุณาลองส่งอีกครั้ง');
    // Use the submitted answers only when Base confirms all three answers were saved.
@@ -390,7 +397,7 @@
     if([...indices].some(i=>!reasons[i])){error.hidden=false;error.textContent='ระบุสาเหตุและรายละเอียดให้ครบทุกหัวข้อที่ถูกส่งกลับ';return;}
     button.disabled=true;
     try{
-     const result=await root.GlowLogin.request('/me/returns/'+encodeURIComponent(id),{method:'POST',body:{target_id:entry.target,round:entry.round,context:entry.context||'',scores,reasons,timelines,evidence}});
+     const result=await root.GlowLogin.request('/me/returns/'+encodeURIComponent(id),{method:'POST',body:compatibleAssessment({target_id:entry.target,round:entry.round,context:entry.context||'',scores,reasons,timelines,evidence},indices)});
      if(!result.persisted||!validHistory(result.history_entry))throw Error('ยังยืนยันการบันทึกไม่ได้ กรุณาลองอีกครั้ง');
      confirmedHistory=confirmedHistory.filter(h=>h.target!==entry.target||h.round!==entry.round);confirmedHistory.push(result.history_entry);
      dialog.close();await load();ui.toast('ส่งข้อมูลเพิ่มให้ HR ตรวจสอบแล้ว');

@@ -9,7 +9,7 @@
 3. Variable name ใส่ `EVIDENCE_BUCKET` และเลือก bucket `cubic-connect-evidence` แล้วบันทึก
 4. เปิด Edit code แทนโค้ดเดิมทั้งไฟล์ด้วย `worker-for-cloudflare.txt` แล้ว Deploy คง variables/secrets ของ Lark และ `DRAFTS_DB` เดิมไว้
 5. เปิด `/health` ต้องมี `combined-reason` และ `private-evidence-upload` ใน capabilities ถ้ามี combined-reason แต่ไม่มี private-evidence-upload แสดงว่ายังไม่ได้ผูก bucket
-6. จากนั้นเผยแพร่หน้าเว็บใน PR ชุดเดียวกัน ต้องอัปเดต Worker ก่อนหน้าเว็บ เพื่อไม่ให้ Worker เก่ายังบังคับกรอกช่องวันที่ที่หน้าเว็บใหม่ไม่มีแล้ว
+6. เผยแพร่หน้าเว็บใน PR ชุดเดียวกันได้ หน้าเว็บรองรับ Worker เดิมด้วย โดยบันทึกค่า “ไม่ได้ระบุวันที่แยก (รายละเอียดอยู่ในเหตุผล)” ในช่องช่วงวันที่ที่ Worker เดิมยังบังคับ และคงวันที่เดิมของหัวข้อที่ไม่ได้แก้ไข เมื่อ Worker มี combined_reason จะส่งค่าว่างได้ตรง ๆ
 
 ปกติไม่ต้องตั้งค่า `PUBLIC_API_ORIGIN` เพราะค่าเริ่มต้นคือ `https://cubic-connect-api.ba-bd5.workers.dev` ถ้าเปลี่ยนโดเมน API ต้องตั้ง origin นี้ให้ตรงและแก้ API origin ใน login.js/evidence.js ด้วย
 
@@ -40,7 +40,7 @@
 - `node cloudflare/evidence-test.mjs`: R2 จำลองและ Base จำลอง ไม่มีการเขียนข้อมูลจริง
 - `node directory-ui-test.mjs`: UI จำลอง ไม่ใช่การทดสอบบน iPhone จริง
 
-ยังไม่ได้ทดสอบ R2, Lark หรือการแนบไฟล์ด้วยบัญชีจริงใน deployment ใหม่นี้
+ยังไม่ได้ทดสอบ R2, Lark หรือการแนบไฟล์ด้วยบัญชีจริงใน deployment ใหม่นี้ หน้าเว็บปิดช่องอัปโหลดจน API รายงาน evidence_upload=true ข้อมูลติดตาม resubmitted/previous_request ต้องใช้ Worker ใหม่ รายการที่ส่งเพิ่มบน Worker เดิมจะกลับเข้าแท็บรอตรวจสอบตามข้อมูลที่ API ส่งมา
 
 ## การติดตามหลังส่งกลับ
 

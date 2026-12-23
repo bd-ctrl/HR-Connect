@@ -441,3 +441,5 @@ dialog{border:1px solid #eee2dc;border-radius:25px;background:#fffaf4;color:var(
 .hr-review-tabs button[aria-selected=true] {background:#f0e9f7;border-color:#8871ab;color:#593c7e}
 .hr-notification-item {display:flex;align-items:center;gap:12px;justify-content:space-between;width:100%;margin:12px 0;padding:16px;text-align:left;border:1px solid #e3d9ec;background:#fbf8ff}
 .hr-notification-item strong {white-space:nowrap}
+
+.notification-dialog,.return-dialog {background:#fff}

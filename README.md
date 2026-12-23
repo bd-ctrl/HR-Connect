@@ -54,7 +54,7 @@ HR เลือก “ข้อมูลไม่ครบถ้วน” พร
 เกณฑ์ใหม่ใช้ policy `base-v2/min-3` และอ่านประวัติ policy เดิมได้ ต้อง Deploy `cloudflare/worker-for-cloudflare.txt` รุ่นที่มี capabilities `hr-review-returns` และ `hr-verified-results` ก่อนใช้การส่งกลับและแดชบอร์ดใหม่ การเผยแพร่ GitHub Pages อัปเดตเฉพาะหน้าเว็บ
 
 
-การปรับช่องสาเหตุ ไฟล์แนบ ตัวกรองแผนก และการเปิดใช้งาน Worker รุ่นใหม่: ดู [cloudflare/EVIDENCE-SETUP.md](cloudflare/EVIDENCE-SETUP.md) ต้อง Deploy Worker และผูก R2 ก่อนเผยแพร่หน้าเว็บชุดนี้
+การปรับช่องสาเหตุ ไฟล์แนบ ตัวกรองแผนก และการเปิดใช้งาน Worker รุ่นใหม่: ดู [cloudflare/EVIDENCE-SETUP.md](cloudflare/EVIDENCE-SETUP.md) หน้าเว็บรองรับ Worker เดิมสำหรับการส่งคะแนน/ส่งข้อมูลเพิ่ม โดยบันทึกการไม่ระบุวันที่อย่างชัดเจน ต้อง Deploy Worker ใหม่และผูก R2 เพื่อเปิดไฟล์แนบและรายละเอียดการติดตาม revision
 
 ## ติดตามข้อมูลที่ HR ส่งกลับ
 

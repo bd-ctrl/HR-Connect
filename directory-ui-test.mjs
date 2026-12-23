@@ -526,5 +526,10 @@ ok(dialog.html.includes('aria-describedby="return-reason-help-0"'));
 dialog.querySelector('#return-score-0').value='3';dialog.querySelector('#return-reason-0').value='งาน A กำหนดส่ง 1 ต.ค. ส่งจริง 2 ต.ค. ทำให้ตรวจงานช้า 1 วัน';
 await dialog.querySelector('#return-send').onclick();
 ok(employeeReturn.calls.some(c=>c.url.includes('/me/returns/'))&&employeeReturn.run('window.CubicScores.returnedCount()')===0);
+ok(JSON.parse(employeeReturn.calls.find(c=>c.url.includes('/me/returns/')).options.body).timelines[0]==='ไม่ได้ระบุวันที่แยก (รายละเอียดอยู่ในเหตุผล)');
+const legacySubmit=fixture();await legacySubmit.login();await tick();legacySubmit.run("go('rate')");await tick();legacySubmit.run("start('rec-hr');form.scores=[3,4,5];form.reasons=['งานส่งหลังประชุม 1 ครั้ง ทำให้เตรียมข้อมูลไม่ทัน','',''];stage='review';showDialog=()=>{};render()");await legacySubmit.q('#submit-form').handlers.click();
+ok(JSON.parse(legacySubmit.calls.find(c=>c.url.endsWith('/assessments')).options.body).timelines[0]==='ไม่ได้ระบุวันที่แยก (รายละเอียดอยู่ในเหตุผล)');
+const modernSubmit=fixture();await modernSubmit.login();await tick();modernSubmit.run("window.CubicScores.data().combined_reason=true;go('rate')");await tick();modernSubmit.run("start('rec-hr');form.scores=[3,4,5];form.reasons=['ส่งงานช้า 1 ครั้ง','',''];stage='review';showDialog=()=>{};render()");await modernSubmit.q('#submit-form').handlers.click();
+ok(JSON.parse(modernSubmit.calls.find(c=>c.url.endsWith('/assessments')).options.body).timelines[0]==='');
 console.log(`Directory and scores UI: ${checks} checks passed with synthetic responses; no live employee data used.`);
 
