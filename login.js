@@ -44,10 +44,11 @@
   if(!sessionToken){expireSession('directory_session_missing');throw Object.assign(Error('กรุณาเข้าสู่ระบบใหม่'),{code:'directory_session_missing'});}
   if(Date.now()>=sessionExpiresAt){expireSession('session_expired');throw Object.assign(Error('กรุณาเข้าสู่ระบบใหม่'),{code:'session_expired'});}
   const g=generation,method=options.method||'GET';let response;
-  try{response=await fetch(API_BASE+path,{method,mode:'cors',credentials:'omit',headers:{Authorization:'Bearer '+sessionToken,...(options.body?{'Content-Type':'application/json'}:{})},...(options.body?{body:JSON.stringify(options.body)}:{}),cache:'no-store',signal:AbortSignal.timeout(method==='GET'?30000:45000)})}
+  try{response=await fetch(API_BASE+path,{method,mode:'cors',credentials:'omit',headers:{Authorization:'Bearer '+sessionToken,...(options.body?{'Content-Type':'application/json'}:{})},...(options.form?{body:options.form}:options.body?{body:JSON.stringify(options.body)}:{}),cache:'no-store',signal:AbortSignal.timeout(method==='GET'?30000:45000)})}
   catch(error){throw Object.assign(Error(error.name==='TimeoutError'||error.name==='AbortError'?'ยังยืนยันผลการเชื่อมต่อไม่ได้ กรุณาลองอีกครั้ง':'เชื่อมต่อระบบคะแนนไม่ได้ กรุณาลองอีกครั้ง'),{code:'score_connection_failed'})}
   if(g!==generation||!signedIn)throw Object.assign(Error('บัญชีที่ใช้งานเปลี่ยนแล้ว'),{code:'session_changed'});
   if(response.status===401){expireSession('session_expired');throw Object.assign(Error('กรุณาเข้าสู่ระบบใหม่'),{code:'session_expired'})}
+  if(options.binary&&response.ok)return response.blob();
   let data;try{data=await response.json()}catch{throw Object.assign(Error('ระบบคะแนนตอบกลับไม่ถูกต้อง'),{code:'invalid_score_response'})}
   if(!response.ok||data?.ok!==true)throw Object.assign(Error(response.status===404?'Worker ยังไม่ได้ติดตั้ง API คะแนนชุดใหม่':data?.message||'โหลดข้อมูลคะแนนไม่สำเร็จ'),{code:response.status===404?'score_api_missing':data?.error||'score_error',status:response.status});
   return data;

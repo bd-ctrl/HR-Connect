@@ -59,7 +59,7 @@ const unseenRatingCount=()=>unseenRatings().reduce((sum,r)=>sum+r.count,0);
 const currentRows=()=>db.records.filter(r=>r.round===ROUND),getResult=(id,round=ROUND)=>L.aggregate(db.records.filter(r=>r.target===id&&r.round===round)),submitted=id=>Scores.history().some(h=>h.target===id&&h.round===Scores.round()),remaining=()=>eligible.filter(id=>!submitted(id)&&!db.notWorked.includes(id));
 function navigation(mobile=false){const items=role==='employee'?[['home','หน้าหลัก'],['rate','ประเมิน'],['results','ประวัติการประเมิน']]:[['queue','อนุมัติคะแนน'],['hr','แดชบอร์ด HR']];return `<nav class="${mobile?'mobile-nav':'nav'}" aria-label="เมนูหลัก">${items.map(([id,title])=>`<button data-nav="${id}" class="${page===id?'active':''}" ${page===id?'aria-current="page"':''}>${mobileIco(id==='queue'?'rate':id)}<span>${title}</span></button>`).join('')}</nav>`}
 function head(title,sub,extra='',showRound=true){const roundLabel=showRound?`<div class="eyebrow">${role==='hr'?'HR ADMIN PORTAL · ':'รอบประเมิน '}${roundName(Scores.round())}</div>`:'';return `<div class="page-head"><div>${roundLabel}<h1>${title}</h1>${sub?`<p class="muted">${sub}</p>`: ''}</div>${extra}</div>`}
-function go(p){invalidatePickerCheck();rocketShown=false;if(form&&page==='rate'){collect();db.drafts[form.target]=structuredClone(form);save()}page=p;errors=[];form=null;pickerTarget='';pickerContext='';drill=null;render();window.scrollTo(0,0)}
+function go(p){if(window.CubicEvidence?.pending()){toast('กรุณารอให้แนบไฟล์เสร็จก่อน');return;}invalidatePickerCheck();rocketShown=false;if(form&&page==='rate'){collect();db.drafts[form.target]=structuredClone(form);save()}page=p;errors=[];form=null;pickerTarget='';pickerContext='';drill=null;render();window.scrollTo(0,0)}
 function resetDirectory(){invalidatePickerCheck();directoryGeneration++;eligible.splice(0);directory={status:'idle',people:[],departments:[],error:''};formDept='';pickerTarget=''}
 function afterLogin(loginRole){
  resetDirectory();const id=GlowLogin.profile?.()?.id;
@@ -103,8 +103,8 @@ function directoryNotice(){
  return `<div class="error" role="alert">${message}</div><button id="${relogin?'directory-relogin':'retry-directory'}" class="secondary" type="button">${relogin?'เข้าสู่ระบบใหม่':'ลองโหลดรายชื่ออีกครั้ง'}</button>`;
 }
 function notificationButton(){
- const count=role==='hr'?Scores.pendingCount():unseenRatingCount()+Scores.returnedCount();
- const label=role==='hr'?`คะแนนรออนุมัติ ${count} รายการ`:'การแจ้งเตือนคะแนน';
+ const count=role==='hr'?Scores.notificationCount():unseenRatingCount()+Scores.returnedCount();
+ const label=role==='hr'?`การแจ้งเตือน HR ${count} รายการ`:'การแจ้งเตือนคะแนน';
  return `<button id="notifications" class="notification-button" type="button" aria-label="${label}" title="${label}">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
   ${count?`<span class="notification-badge" id="notification-badge" aria-hidden="true">${count>99?'99+':count}</span>`:''}
@@ -129,7 +129,7 @@ function render(){
    <div id="content">${view()}</div>
   </main>${navigation(true)}
  </div>`;
- bind();Scores.bind({toast,showDialog,signOut});if(drill)openDrill(drill);if(role==='employee'&&['rate','results'].includes(page)&&directory.status==='idle')void loadDirectory();
+ bind();Scores.bind({toast,showDialog,signOut});if(window.CubicEvidence?.pending())document.querySelectorAll('[data-score],#save-draft,#review-form,#change-target,[data-nav],#logout,#notifications,[data-evidence-remove],[data-evidence-input]').forEach(b=>b.disabled=true);if(drill)openDrill(drill);if(role==='employee'&&['rate','results'].includes(page)&&directory.status==='idle')void loadDirectory();
 }
 function view(){if(role==='hr')return Scores.hrView(page,{head,monthButtons});return ({home:home,rate:assessment,results:myPortal}[page]||home)()}
 function home(){return Scores.home({head,mascot,bars})}
@@ -228,10 +228,10 @@ async function saveDraft(){
 }
 function validateForm(){
  const problems=L.validate(form,db.round,[],eligible,Scores.round());
- for(let i=0;i<3;i++)if(Number.isInteger(form.scores[i])&&form.scores[i]<=3&&!form.timelines?.[i]?.trim())problems.push('กรุณาระบุวันที่หรือช่วงวันที่ '+L.displayDimension(L.dimensions[i]));
+ if(window.CubicEvidence?.pending())problems.push('กรุณารอให้แนบไฟล์เสร็จก่อน');
  return problems;
 }
-function collect(){if(!form||stage!=='edit')return;form.context=$('#context')?.value||'';form.reasons=form.reasons.map((s,i)=>$('#reason-'+i)?.value??s);form.timelines=[0,1,2].map(i=>$('#timeline-'+i)?.value??form.timelines?.[i]??'');form.evidence=[0,1,2].map(i=>$('#evidence-'+i)?.value??form.evidence?.[i]??'')}
+function collect(){if(!form||stage!=='edit')return;form.context=$('#context')?.value||'';form.reasons=form.reasons.map((s,i)=>$('#reason-'+i)?.value??s)}
 function invalidatePickerCheck(){pickerCheckGeneration++;pickerChecking=false}
 async function refreshPickerHistory(){
  const id=pickerTarget,account=GlowLogin.profile()?.id,check=++pickerCheckGeneration,alreadySubmitted=submitted(id);
@@ -260,14 +260,14 @@ function rememberTargetDraft(){
 function assessment(){
  if(!form){return `${head('ให้ฟีดแบ็กข้ามแผนก','เลือกแผนก แล้วเลือกคนที่เคยประสานงานจริง')}<section class="card form-wrap"><div class="collaborator-heading"><h2>เลือกผู้ร่วมงาน</h2>${colleagueChat()}</div>${pickerStatus()}${db.round!=='open'?'<div class="notice">รอบนี้ปิดรับแล้ว ดูประวัติการส่งของคุณได้ที่เมนูประวัติการประเมิน</div>':''}<div class="feedback-guidance"><strong>ฟีดแบ็กที่ดี เริ่มจากสิ่งที่เห็น</strong><br>เล่าพฤติกรรมและผลต่องานอย่างสุภาพ ไม่ตัดสินตัวบุคคล ผู้รับจะไม่เห็นชื่อผู้ประเมิน<br><span>ใช้เพื่อพัฒนาความร่วมมือ</span></div>${directoryNotice()}${targetPicker(formDept,pickerTarget)}<div class="field"><label for="context">โปรเจกต์ / งานที่ทำร่วมกัน</label><textarea id="context" maxlength="180" placeholder="เช่น โปรเจกต์เปิดสาขาใหม่ หรือประสานงานสต็อก · เว้นว่างได้">${esc(pickerContext)}</textarea></div><p class="muted">เลือกคนที่ได้ร่วมงานจริง แล้วมาเริ่มฟีดแบ็กกัน</p><button class="primary" id="begin-person" ${canStartAssessment(pickerTarget,formDept)?'':'disabled'}>เริ่มประเมิน</button></section>`}
  const p=person(form.target);
- if(stage==='review')return `${head('ตรวจสอบก่อนส่ง','เมื่อยืนยันแล้วจะดูประวัติได้ แต่แก้ไขคะแนนไม่ได้')}<section class="card form-wrap"><h2>${esc(p.name)} · ${esc(p.dept)}</h2><p class="muted">หัวข้อ/โปรเจกต์: ${esc(form.context||'ไม่ได้ระบุ')}</p>${L.dimensions.map((d,i)=>`<div class="review-row"><div class="row"><strong>${L.displayDimension(d)}</strong><span class="pill">${form.scores[i]} / 5</span></div><p class="muted">${esc(form.reasons[i]||'ไม่ได้ระบุเหตุผล')+'<br>ช่วงวันที่ '+esc(form.timelines?.[i]||'ไม่ได้ระบุ')+(form.evidence?.[i]?'<br>หลักฐาน '+esc(form.evidence[i]):'')}</p></div>`).join('')}<div class="notice" role="status">ข้อมูลจะผ่านการตรวจสอบจาก HR ก่อนแสดงผล ผู้รับเห็นค่าเฉลี่ยเมื่อมีผู้ประเมินอย่างน้อย 3 คนในด้านนั้น โดยไม่แสดงชื่อคุณ</div>${errorBox()}<div class="form-actions"><button id="edit-form">กลับไปแก้ไข</button><button id="submit-form" class="primary" ${Scores.sending()?'disabled':''}>${Scores.sending()?'กำลังส่ง…':'ยืนยันส่งการประเมิน'}</button></div></section>`;
+ if(stage==='review')return `${head('ตรวจสอบก่อนส่ง','เมื่อยืนยันแล้วจะดูประวัติได้ แต่แก้ไขคะแนนไม่ได้')}<section class="card form-wrap"><h2>${esc(p.name)} · ${esc(p.dept)}</h2><p class="muted">หัวข้อ/โปรเจกต์: ${esc(form.context||'ไม่ได้ระบุ')}</p>${L.dimensions.map((d,i)=>`<div class="review-row"><div class="row"><strong>${L.displayDimension(d)}</strong><span class="pill">${form.scores[i]} / 5</span></div><p class="muted">${esc(form.reasons[i]||'ไม่ได้ระบุเหตุผล')+(form.timelines?.[i]?'<br>ช่วงวันที่ '+esc(form.timelines[i]):'')}</p>${form.evidence?.[i]?`<ul class="evidence-list">${window.CubicEvidence.list(form.evidence[i])}</ul>`:''}</div>`).join('')}<div class="notice" role="status">ข้อมูลจะผ่านการตรวจสอบจาก HR ก่อนแสดงผล ผู้รับเห็นค่าเฉลี่ยเมื่อมีผู้ประเมินอย่างน้อย 3 คนในด้านนั้น โดยไม่แสดงชื่อคุณ</div>${errorBox()}<div class="form-actions"><button id="edit-form">กลับไปแก้ไข</button><button id="submit-form" class="primary" ${Scores.sending()?'disabled':''}>${Scores.sending()?'กำลังส่ง…':'ยืนยันส่งการประเมิน'}</button></div></section>`;
  return `<div class="assessment-heading">${head('ประเมินเพื่อนร่วมงาน','อ้างอิงประสบการณ์ในรอบ 30 วันที่ผ่านมา','<span class="assessment-heading-mascot" aria-hidden="true"><img src="assets/assessment-peek-top.webp" alt="" width="1024" height="768" decoding="async"></span>')}</div>
  <div class="form-wrap assessment-form">
   <section class="card assessment-card">
    <div class="assessment-person"><p class="assessment-context-label">คุณกำลังประเมินเพื่อนร่วมงาน</p><h2>${esc(p.name)} <span class="assessment-department">${esc(p.dept)}</span></h2><p class="muted">รอบประเมิน ${roundName(Scores.round())}</p></div>
    <div class="field assessment-project"><label for="context">โปรเจกต์ / งานที่ทำร่วมกัน</label><input id="context" maxlength="180" value="${esc(form.context)}" placeholder="ระบุได้เท่าที่สะดวก หรือเว้นว่างไว้"></div>
-   <section class="assessment-rating-guide" aria-labelledby="rating-guide-title"><h3 id="rating-guide-title">เกณฑ์การให้คะแนน</h3><ol class="rating-scale"><li><span class="rating-level" aria-hidden="true">1</span> <span>ไม่ประทับใจอย่างมาก</span></li><li><span class="rating-level" aria-hidden="true">2</span> <span>ควรปรับปรุง</span></li><li><span class="rating-level" aria-hidden="true">3</span> <span>เป็นไปตามคาดหวัง</span></li><li><span class="rating-level" aria-hidden="true">4</span> <span>ดีอย่างสม่ำเสมอ</span></li><li><span class="rating-level" aria-hidden="true">5</span> <span>ยอดเยี่ยมและเหนือความคาดหวัง</span></li></ol><p class="muted">ให้คะแนนครบทั้ง 3 ด้าน หากให้ 1–3 ดาว กรุณาระบุเหตุผลพร้อมวันที่หรือช่วงวันที่ เลือก 5 ดาวเมื่อทำดีสม่ำเสมอและเหนือความคาดหวังจริง เช่น ส่งก่อนเวลาโดยไม่ต้องติดตาม</p></section>
-   ${L.dimensions.map((d,i)=>`<section class="rating-block tone-${i}"><h3>${i+1}. ${L.displayDimension(d)} *</h3><p class="muted">${['ส่งมอบงานเสร็จภายในระยะเวลาที่ตกลงไว้','งานถูกต้อง เรียบร้อย และครบถ้วนพร้อมใช้งาน','มารยาท ความสุภาพ และความเหมาะสมในการสื่อสารกับเพื่อนร่วมงาน'][i]}</p><div class="stars" role="group" aria-label="คะแนน${L.displayDimension(d)}">${[1,2,3,4,5].map(n=>`<button type="button" data-score="${i}:${n}" class="${n<=form.scores[i]?'on':''}" aria-pressed="${form.scores[i]===n}" aria-label="${L.displayDimension(d)} ${n} ดาว">★</button>`).join('')}<span class="score-value">${form.scores[i]||'—'}/5</span></div><div class="field ${Number.isInteger(form.scores[i])&&form.scores[i]<=3?'reason':''}"><label for="reason-${i}">เหตุผล${L.displayDimension(d)} ${Number.isInteger(form.scores[i])&&form.scores[i]<=3?'* จำเป็นสำหรับคะแนน 1–3 ดาว':'(ไม่บังคับสำหรับ 4–5 ดาว)'}</label><textarea id="reason-${i}" maxlength="500" ${Number.isInteger(form.scores[i])&&form.scores[i]<=3?'required':''} aria-describedby="reason-help-${i}" placeholder="เกิดเหตุการณ์อะไร เมื่อไร อย่างไร และส่งผลต่องานอย่างไร">${esc(form.reasons[i])}</textarea><p id="reason-help-${i}" class="muted reason-help">ระบุชื่องาน/โปรเจกต์ วันที่หรือช่วงวันที่ เหตุการณ์ จำนวนครั้ง และผลต่องาน เช่น “ช่วง 10–12 พ.ย. งานเปิดสาขา ส่งไฟล์หลังเวลาที่ตกลง 2 ครั้ง ทำให้ทีมตรวจงานล่าช้า” ทบทวนจากข้อเท็จจริงที่สังเกตได้ และแยกสาเหตุจาก vendor หรือระบบภายนอก</p></div><div class="field"><label for="timeline-${i}">วันที่หรือช่วงวันที่เกิดเหตุการณ์ ${Number.isInteger(form.scores[i])&&form.scores[i]<=3?'*':''}</label><input id="timeline-${i}" maxlength="180" value="${esc(form.timelines?.[i]||'')}" placeholder="เช่น 10–12 พ.ย. 2569"></div><div class="field"><label for="evidence-${i}">ลิงก์รูป คลิป หรือแชท (ไม่บังคับ)</label><textarea id="evidence-${i}" maxlength="2000" placeholder="วางลิงก์ https ของหลักฐานที่ HR เปิดดูได้ หนึ่งลิงก์ต่อบรรทัด">${esc(form.evidence?.[i]||'')}</textarea><p class="muted">แนบได้สูงสุด 5 ลิงก์ กรุณาแชร์หลักฐานให้ผู้ตรวจสอบเข้าถึงได้</p></div></section>`).join('')}${errorBox()}<div class="form-actions"><button id="save-draft" type="button" ${draftSave?'disabled':''}>${draftSave?'กำลังบันทึก…':'บันทึกร่าง'}</button><button class="primary" id="review-form" ${draftSave?'disabled':''}>ตรวจสอบก่อนส่ง</button></div>
+   <section class="assessment-rating-guide" aria-labelledby="rating-guide-title"><h3 id="rating-guide-title">เกณฑ์การให้คะแนน</h3><ol class="rating-scale"><li><span class="rating-level" aria-hidden="true">1</span> <span>ไม่ประทับใจอย่างมาก</span></li><li><span class="rating-level" aria-hidden="true">2</span> <span>ควรปรับปรุง</span></li><li><span class="rating-level" aria-hidden="true">3</span> <span>เป็นไปตามคาดหวัง</span></li><li><span class="rating-level" aria-hidden="true">4</span> <span>ดีอย่างสม่ำเสมอ</span></li><li><span class="rating-level" aria-hidden="true">5</span> <span>ยอดเยี่ยมและเหนือความคาดหวัง</span></li></ol><p class="muted">ให้คะแนนครบทั้ง 3 ด้าน หากให้ 1–3 ดาว กรุณาระบุสาเหตุ โดยรวมวันหรือช่วงเวลาไว้ในข้อความได้ เลือก 5 ดาวเมื่อทำดีสม่ำเสมอและเหนือความคาดหวังจริง เช่น ส่งก่อนเวลาโดยไม่ต้องติดตาม</p></section>
+   ${L.dimensions.map((d,i)=>`<section class="rating-block tone-${i}"><h3>${i+1}. ${L.displayDimension(d)} *</h3><p class="muted">${['ส่งมอบงานเสร็จภายในระยะเวลาที่ตกลงไว้','งานถูกต้อง เรียบร้อย และครบถ้วนพร้อมใช้งาน','มารยาท ความสุภาพ และความเหมาะสมในการสื่อสารกับเพื่อนร่วมงาน'][i]}</p><div class="stars" role="group" aria-label="คะแนน${L.displayDimension(d)}">${[1,2,3,4,5].map(n=>`<button type="button" data-score="${i}:${n}" class="${n<=form.scores[i]?'on':''}" aria-pressed="${form.scores[i]===n}" aria-label="${L.displayDimension(d)} ${n} ดาว">★</button>`).join('')}<span class="score-value">${form.scores[i]||'—'}/5</span></div>${Number.isInteger(form.scores[i])&&form.scores[i]<=3?`<div class="field reason"><label for="reason-${i}">กรณีให้ 1–3 ดาว กรุณาระบุสาเหตุ *</label><textarea id="reason-${i}" maxlength="500" required aria-describedby="reason-help-${i}" placeholder="เกิดอะไรขึ้น เมื่อไร และส่งผลต่องานอย่างไร">${esc(form.reasons[i])}</textarea><p id="reason-help-${i}" class="muted reason-help">เล่าเหตุการณ์ ชื่องาน/โปรเจกต์ วันหรือช่วงเวลาที่เกิด จำนวนครั้ง และผลกระทบไว้ในช่องนี้ เช่น “ช่วง 10–12 พ.ย. งานเปิดสาขา ส่งไฟล์หลังเวลาที่ตกลง 2 ครั้ง ทำให้ทีมตรวจงานล่าช้า”</p></div>${window.CubicEvidence.field('evidence-'+i,form.evidence?.[i],Scores.data()?.evidence_upload===true)}`:''}</section>`).join('')}${errorBox()}<div class="form-actions"><button id="save-draft" type="button" ${draftSave?'disabled':''}>${draftSave?'กำลังบันทึก…':'บันทึกร่าง'}</button><button class="primary" id="review-form" ${draftSave?'disabled':''}>ตรวจสอบก่อนส่ง</button></div>
   </section>
   <div class="assessment-back-row"><button id="change-target" class="assessment-back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg><span>กลับ</span></button></div>
  </div>`;
@@ -344,18 +344,18 @@ function actions(){return `${head('ติดตามการพัฒนา','
 function showDialog(content,setup,cls='',showClose=true){document.querySelector('#app-modal')?.remove();const d=document.createElement('dialog');d.id='app-modal';d.className=cls;d.setAttribute('aria-labelledby','modal-title');d.innerHTML=(showClose?'<button class="ghost modal-close" aria-label="ปิด">✕</button>':'')+content;document.body.append(d);if(showClose)d.querySelector('.modal-close').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());d.showModal();if(setup)setup(d);return d}
 function audit(event,note=''){db.decisionsAudit.unshift({event,note,at:new Date().toISOString()})}
 function bind(){
+ window.CubicEvidence?.bindDownloads();
+ if(form&&stage==='edit'){
+  const current=form;
+  window.CubicEvidence?.bind(document,{target:current.target,round:current.round||Scores.round(),get:id=>current.evidence?.[Number(id.slice(-1))]||'',set:(id,value)=>{current.evidence??=['','',''];current.evidence[Number(id.slice(-1))]=value;},busy:value=>{document.querySelectorAll('[data-score],#save-draft,#review-form,#change-target,[data-nav],#logout,#notifications,[data-evidence-remove],[data-evidence-input]').forEach(b=>b.disabled=value);}});
+ }
+
  $('#retry-directory')?.addEventListener('click',()=>void loadDirectory());
  $('#directory-relogin')?.addEventListener('click',signOut);
  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));
  $('#notifications')?.addEventListener('click',()=>{
-  if(role!=='hr'){void Scores.openNotifications({showDialog,notificationKey,openHistory:()=>go('results')});return;}
-  if(Scores.ready()&&Scores.pendingCount()>0){go('queue');return;}
-  const status=Scores.status();
-  const message=status==='ready'&&Scores.ready()?'ยังไม่มีรายการอัปเดต'
-   :status==='loading'||status==='idle'?'กำลังโหลดการแจ้งเตือน…':'ยังตรวจสอบการแจ้งเตือนไม่ได้';
-  showDialog(`<h2 id="modal-title">การแจ้งเตือน</h2><p class="muted">${message}</p><div class="notification-actions"><button class="danger" id="close-hr-notifications" type="button">ปิด</button></div>`,dialog=>{
-   dialog.querySelector('#close-hr-notifications').onclick=()=>dialog.close();
-  },'notification-dialog',false);
+  const ui={showDialog,toast,notificationKey,openQueue:()=>go('queue')};
+  if(role==='hr')void Scores.openHrNotifications(ui);else void Scores.openNotifications(ui);
  });
  $('#logout').onclick=()=>showDialog(`<h2 id="modal-title">ยืนยันออกจากระบบ?</h2><p class="muted">ต้องการออกจาก CUBIC CONNECT ใช่ไหม</p>
   <div class="form-actions"><button class="secondary" id="cancel-logout" type="button">${ico('undo')}<span>ยกเลิก</span></button>
@@ -371,7 +371,7 @@ function bind(){
  $('#begin-person')?.addEventListener('click',()=>{const dept=$('#department')?.value,id=$('#target-person')?.value;if(directory.status!=='ready'||!dept||!id||!eligible.includes(id)||person(id)?.dept!==dept){toast('กรุณาเลือกแผนกและคนที่จะประเมินให้ครบ');return}pickerContext=$('#context')?.value||'';if(submitted(id)){pickerTarget=id;render();revealPickerStatus();return}start(id)});
  document.querySelectorAll('[data-no-work]').forEach(b=>b.onclick=()=>showDialog('<h2 id="modal-title">ไม่ได้ร่วมงานในรอบนี้?</h2><p class="muted">ยืนยันเฉพาะกรณีที่ไม่ได้ประสานงานจริง จะไม่ให้คะแนนและไม่คิดเป็น 0</p><button id="confirm-no-work" class="secondary">ยืนยันไม่ได้ร่วมงาน</button>',d=>d.querySelector('#confirm-no-work').onclick=()=>{db.notWorked.push(b.dataset.noWork);delete db.drafts[b.dataset.noWork];save();d.close();render()}));
  document.querySelectorAll('[data-score]').forEach(b=>b.onclick=()=>{collect();const [i,n]=b.dataset.score.split(':').map(Number);form.scores[i]=n;render();if(n<=3)$('#reason-'+i)?.focus({preventScroll:true})});
- $('#save-draft')?.addEventListener('click',()=>void saveDraft());
+ $('#save-draft')?.addEventListener('click',()=>{if(!window.CubicEvidence?.pending())void saveDraft();});
  $('#change-target')?.addEventListener('click',()=>go('rate'));
  $('#review-form')?.addEventListener('click',()=>{collect();errors=validateForm();if(!errors.length)stage='review';render();$('#form-errors')?.focus()});
  $('#edit-form')?.addEventListener('click',()=>{stage='edit';render()});
@@ -409,7 +409,7 @@ function bind(){
  $('#save-actions')?.addEventListener('click',()=>{db.actions.forEach(a=>{a.status=$(`[data-action-status="${a.id}"]`).value;a.outcome=$(`[data-outcome="${a.id}"]`).value});save();toast('บันทึกการติดตามแล้ว')});
 }
 GlowLogin.onExpired(reason=>signOut(reason));
-Scores.configure({render:()=>{if(form&&stage==='edit')collect();if(GlowLogin.active())render();},data:data=>{if(data.round_state)db.round=data.round_state;}});
+Scores.configure({returnedPopup:()=>Scores.openReturnedPopup({showDialog,toast}),render:()=>{if(form&&stage==='edit')collect();if(GlowLogin.active())render();},data:data=>{if(data.round_state)db.round=data.round_state;}});
 const refreshScoresWhenVisible=()=>{if(!GlowLogin.active()||document.visibilityState!=='visible'||!GlowLogin.checkSession())return;if(page!=='rate'&&!Scores.sending()&&!Scores.refreshing())void Scores.load({quiet:true});if(role==='hr'&&page==='hr')Scores.refreshDashboard();};
 document.addEventListener('visibilitychange',refreshScoresWhenVisible);
 window.addEventListener?.('focus',refreshScoresWhenVisible);
